@@ -1,0 +1,6 @@
+/data/
+/exports/
+/handoffs/
+/node_modules/
+__pycache__/
+.DS_Store
