@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f6f5f1">
+  <title>Cloud Chat Archive</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar"><a class="brand" href="#">CLOUD<span>/</span>ARCHIVE</a><div class="header-actions"><span class="local-tag">LOCAL · READ ONLY</span><a id="open-browser" href="/" target="_blank" rel="noopener">Continue in browser ↗</a></div></header>
+  <main>
+    <section class="intro"><p class="eyebrow">YOUR WORK, REMEMBERED</p><h1>Conversations <em>with context.</em></h1><p class="lede">A quiet place to revisit the thinking behind your Claude Code sessions.</p></section>
+    <section class="toolbar"><label class="search"><span>⌕</span><input id="search" type="search" placeholder="Search conversations, projects, messages…" autocomplete="off"></label><div id="count" class="count">Loading archive…</div></section>
+    <div class="layout"><aside><p class="section-label">WORKSPACES &amp; SESSIONS</p><nav id="projects" class="projects" aria-label="Project and conversation tree"></nav><p class="privacy-note">Private archive<br><span>Stored in your local project folder</span></p></aside><section id="sessions" class="sessions" aria-live="polite"></section></div>
+    <section id="reader" class="reader hidden" aria-label="Conversation reader"><div id="conversation"></div></section>
+  </main>
+  <dialog id="handoff-dialog" aria-labelledby="handoff-title">
+    <div class="handoff-dialog-content">
+      <h2 id="handoff-title">Continue this conversation</h2>
+      <div id="handoff-body"></div>
+      <div id="handoff-actions" class="handoff-actions"></div>
+    </div>
+  </dialog>
+  <script src="node_modules/marked/lib/marked.umd.js"></script>
+  <script src="node_modules/dompurify/dist/purify.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
