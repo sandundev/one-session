@@ -1,3 +1,4 @@
+if (navigator.userAgent.includes('OneSessionDesktop')) document.getElementById('open-browser').hidden=false;
 const state={all:[],project:'All projects',query:'',details:new Map(),searchHits:null,searchRun:0,searchIndex:null,version:'',rendered:new Map(),openRun:0,searchTimer:null};
 const $=s=>document.querySelector(s);
 $('#open-browser').href=location.href;
@@ -83,7 +84,8 @@ function handoffDialog(id,target,session){
     try{
       const response=await fetch('/handoff',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sessionId:id})});
       const result=await response.json();if(!response.ok)throw Error(result.error||'Handoff failed');
-      const prompt=`Please continue my earlier conversation. Read ${result.path}/README.md and recent.md first. ${$('#chat-draft').value.trim()?`My next request: ${$('#chat-draft').value.trim()}\n\n`:'Ask what I want to do next. '}Inspect the project before acting. Use targeted searches and short excerpts from transcript.json only as needed to conserve tokens.`;
+      const title=`${session.title || 'Untitled session'} (one-session)`;
+      const prompt=`Please continue my earlier conversation. If you can name this new chat, call it ${JSON.stringify(title)}; otherwise ask me to rename it. Read ${result.path}/README.md and recent.md first. ${$('#chat-draft').value.trim()?`My next request: ${$('#chat-draft').value.trim()}\n\n`:'Ask what I want to do next. '}Inspect the project before acting. Use targeted searches and short excerpts from transcript.json only as needed to conserve tokens.`;
       reset(`Handoff ready in ${result.path}. Open ${target} with this prompt, or copy it:`);
       const box=document.createElement('textarea');box.readOnly=true;box.value=prompt;box.setAttribute('aria-label','Handoff prompt');body.append(box);
       const feedback=document.createElement('p');feedback.setAttribute('role','status');body.append(feedback);

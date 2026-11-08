@@ -6,12 +6,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     private var webView: WKWebView!
     private var services: [Process] = []
     private var retries = 0
-    // shortcut: this preview points to one local archive; bundle a configurable runtime for distribution.
-    private let archive = Bundle.main.path(forResource: "archive-path", ofType: "txt").flatMap { try? String(contentsOfFile: $0, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+    private let archive = Bundle.main.resourcePath ?? ""
+    private let port = 18989
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        launch(["python3", "\(archive)/serve.py", "--port", "8000"])
+        launch(["\(archive)/server/onesession-server", "--port", "\(port)"])
         let config = WKWebViewConfiguration()
+        config.applicationNameForUserAgent = "OneSessionDesktop"
         webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -26,15 +27,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     private func launch(_ arguments: [String]) {
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = arguments
+        process.executableURL = URL(fileURLWithPath: arguments[0])
+        process.arguments = Array(arguments.dropFirst())
+        var environment = ProcessInfo.processInfo.environment
+        environment["ONESESSION_DATA_DIR"] = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("One Session").path
+        process.environment = environment
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         do { try process.run(); services.append(process) } catch { NSLog("Could not start archive service: %@", error.localizedDescription) }
     }
 
     private func loadArchive() {
-        webView.load(URLRequest(url: URL(string: "http://127.0.0.1:8000/")!))
+        webView.load(URLRequest(url: URL(string: "http://127.0.0.1:18989/")!))
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -48,7 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url, let scheme = url.scheme?.lowercased() else { decisionHandler(.cancel); return }
-        if scheme == "about" || ((scheme == "http" || scheme == "https") && (url.host == "127.0.0.1" || url.host == "localhost") && url.port == 8000) {
+        if scheme == "about" || ((scheme == "http" || scheme == "https") && (url.host == "127.0.0.1" || url.host == "localhost") && url.port == port) {
             decisionHandler(.allow)
         } else if action.navigationType == .linkActivated && ["http", "https", "claude", "codex"].contains(scheme) {
             NSWorkspace.shared.open(url)

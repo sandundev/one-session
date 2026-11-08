@@ -139,7 +139,7 @@ def copy_chat(root, session, account, org, apply=False):
         return result
     if desktop_running():
         raise RuntimeError('Quit Claude Desktop completely before copying an index; then try again')
-    backup = Path(__file__).resolve().parent / 'desktop-backups' / (datetime.now().strftime('%Y%m%d-%H%M%S') + '-' + uuid.uuid4().hex[:8])
+    backup = Path(os.environ.get('ONESESSION_DATA_DIR', Path(__file__).resolve().parent)) / 'desktop-backups' / (datetime.now().strftime('%Y%m%d-%H%M%S') + '-' + uuid.uuid4().hex[:8])
     backup.mkdir(parents=True, mode=0o700)
     shutil.copyfile(source, backup / source.name)
     (backup / 'manifest.json').write_text(json.dumps(result, indent=2), encoding='utf-8')

@@ -2,14 +2,16 @@
 """Serve One Session on a local-only port."""
 import argparse
 import functools
-import subprocess
 import sys
+import os
+import import_sessions
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, unquote
 import handoff_server
 
 ROOT = Path(__file__).resolve().parent
+DATA_ROOT = Path(os.environ.get('ONESESSION_DATA_DIR', ROOT)).resolve()
 
 class Handler(handoff_server.Handler, SimpleHTTPRequestHandler):
     def do_GET(self):
@@ -20,11 +22,17 @@ class Handler(handoff_server.Handler, SimpleHTTPRequestHandler):
         if path not in allowed and not (path.startswith('/assets/') or path.startswith('/data/')):
             self.send_error(404)
             return
-        target = (ROOT / path.lstrip('/')).resolve()
-        if not target.is_relative_to(ROOT) or (path.startswith('/data/') and (not target.is_relative_to(ROOT / 'data') or not target.is_file())) or (path.startswith('/assets/') and not target.is_relative_to(ROOT / 'assets')):
+        base = DATA_ROOT if path.startswith('/data/') else ROOT
+        target = (base / path.lstrip('/')).resolve()
+        if not target.is_relative_to(base) or (path.startswith('/data/') and (not target.is_relative_to(DATA_ROOT / 'data') or not target.is_file())) or (path.startswith('/assets/') and not target.is_relative_to(ROOT / 'assets')):
             self.send_error(404)
             return
         super().do_GET()
+
+    def translate_path(self, path):
+        if unquote(urlsplit(path).path).startswith('/data/'):
+            return str(DATA_ROOT / unquote(urlsplit(path).path).lstrip('/'))
+        return super().translate_path(path)
 
     def end_headers(self):
         self.send_header('X-Content-Type-Options', 'nosniff')
@@ -40,10 +48,11 @@ def main():
         parser.error('port must be between 1 and 65535')
     if args.source is not None and not args.source.is_dir():
         parser.error('source folder does not exist')
-    command = [sys.executable, str(ROOT / 'import_sessions.py')]
+    DATA_ROOT.mkdir(parents=True, exist_ok=True)
+    arguments = ['--output', str(DATA_ROOT / 'data')]
     if args.source is not None:
-        command.extend(['--source', str(args.source)])
-    subprocess.run(command, check=True)
+        arguments.extend(['--source', str(args.source)])
+    import_sessions.main(arguments)
     handoff_server.ORIGINS = {f'http://127.0.0.1:{args.port}', f'http://localhost:{args.port}'}
     handler = functools.partial(Handler, directory=str(ROOT))
     try:
