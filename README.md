@@ -1,16 +1,37 @@
 # One Session
 
-Browse your local Claude Code conversations, see which Claude Desktop account indexes list them, and prepare a small handoff for another desktop agent. One Session runs locally. It does not sign in to Claude, switch accounts, or modify Claude's data.
+**Your conversations, all in one place.** One Session is a free local browser for your Claude Code history. Find an old conversation, pick up the thread, and prepare a handoff when you want another coding agent to continue.
 
-## Start in a browser
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-%E2%98%95%20Support%20the%20project-FFDD66?style=for-the-badge)](https://buymeacoffee.com/sandun)
 
-1. Install Python 3 and Node.js, then open a terminal in this folder.
-2. Run `npm install` once.
-3. Run `python3 import_sessions.py`. This reads Claude Code transcripts and Claude Desktop's local chat indexes. Repeat it when you want to refresh the archive.
-4. Run `python3 -m http.server 8000 --bind 127.0.0.1` and open http://127.0.0.1:8000/.
-5. To use the continuation buttons, open a second terminal in this folder and run `python3 handoff_server.py`.
+Already use more than one Claude account? One Session helps you find your local Claude Code conversations and explore sharing a chat between accounts. Use the subscriptions that suit you; the tool is free and works with your existing accounts.
 
-On Windows, use `py` instead of `python3` if that is how Python is installed. The browser and helper must run on the same computer as the archive and the agent receiving the handoff. For a custom transcript folder, use `python3 import_sessions.py --source /path/to/projects`; use `--desktop-index /path/to/claude-code-sessions` to select a different Desktop index.
+## Get started
+
+You need Node.js, npm, and Python 3.9 or newer. Clone this repository, then:
+
+```sh
+git clone https://github.com/sandundev/one-session.git
+cd one-session
+npm install
+npm start
+```
+
+Open [http://127.0.0.1:8000/](http://127.0.0.1:8000/). One Session imports your local Claude Code sessions on startup. Press Ctrl+C to stop it.
+
+Choose a different port or history folder:
+
+```sh
+npm start -- --port 8080
+npm start -- --source /path/to/.claude/projects
+npm start -- --port 8080 --source /path/to/.claude/projects
+```
+
+The default history folder is `~/.claude/projects`. On Windows, if `python3` is not available, run `py serve.py --port 8000` after `npm install`. You can refresh the archive by restarting the server or running `npm run import` (add `-- --source /path/to/projects` for a custom folder).
+
+The server listens on `127.0.0.1` and serves your archive on your own computer. The coffee badge opens an external page only when clicked.
+
+The header shows Claude Desktop’s last-known account label. Click it to name the account currently open in Claude Desktop; labels are stored locally in `~/Library/Application Support/One Session/claude-account-labels.json` on macOS. The label refreshes automatically when Claude updates its last-known account. Verify the signed-in account in Claude Desktop, especially after signing out.
 
 ## Continue a conversation
 
@@ -20,7 +41,7 @@ The handoff copies the normalized transcript to a private local folder and inclu
 
 ## Mac app preview
 
-After completing steps 1–3 above, install Apple's command-line developer tools if needed (`xcode-select --install`), then run `./desktop/build-mac.sh` and open `desktop/One Session.app`. The app opens the same local website in a window and starts the local services if they are not already running. **Continue in browser** opens the same page in your browser. The preview refers to this folder on this Mac, requires Python 3, and is not a signed distributable app. Rebuild it if the project folder moves.
+After installing dependencies, install Apple's command-line developer tools if needed (`xcode-select --install`), then run `./desktop/build-mac.sh` and open `desktop/One Session.app`. The app opens the same local website in a window and starts the local services if they are not already running. **Continue in browser** opens the same page in your browser. The preview refers to this folder on this Mac, requires Python 3, and is not a signed distributable app. Rebuild it if the project folder moves.
 
 ## Data and privacy
 
@@ -30,7 +51,7 @@ After completing steps 1–3 above, install Apple's command-line developer tools
 
 In the browser or Mac app, open the chat and choose **Share with another Claude account**. One Session never offers an unnamed account. Sign in to each Claude Desktop account you want to use, then identify it by its email or a friendly name when prompted. If you switch accounts later, sign out and back in through Claude Desktop, then identify the newly active account. Only named accounts appear as share destinations, using your chosen labels. These labels are stored locally in the One Session application-support folder.
 
-Selecting a named account and workspace previews the share. Quit Claude Desktop completely, reopen the chooser, and select the destination to apply it. The companion (`python3 handoff_server.py`) must be running. Claude's local last-known account ID is only a folder identifier; confirm that you have signed into the intended account before naming it. One Session cannot verify or display the account's email unless you enter it.
+Selecting a named account and workspace previews the share. Quit Claude Desktop completely, reopen the chooser, and select the destination to apply it. The local One Session server must be running. Claude's local last-known account ID is only a folder identifier; confirm that you have signed into the intended account before naming it. One Session cannot verify or display the account's email unless you enter it.
 
 This copies a Desktop chat-list entry; both entries point to the same local transcript. It does not transfer a cloud chat or copy login credentials. Project grouping and automatic recovery are not copied. Quit Claude Desktop before applying a copy. This uses undocumented Claude files and may stop working after an update.
 

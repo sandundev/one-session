@@ -10,8 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     private let archive = Bundle.main.path(forResource: "archive-path", ofType: "txt").flatMap { try? String(contentsOfFile: $0, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        launch(["python3", "-m", "http.server", "8000", "--bind", "127.0.0.1", "--directory", archive])
-        launch(["python3", archive + "/handoff_server.py"])
+        launch(["python3", "\(archive)/serve.py", "--port", "8000"])
         let config = WKWebViewConfiguration()
         webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self

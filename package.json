@@ -2,5 +2,9 @@
   "dependencies": {
     "dompurify": "^3.4.17",
     "marked": "^18.1.2"
+  },
+  "scripts": {
+    "start": "python3 serve.py",
+    "import": "python3 import_sessions.py"
   }
 }

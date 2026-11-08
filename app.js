@@ -81,7 +81,7 @@ function handoffDialog(id,target,session){
   async function prepare(){
     reset('Preparing a private local handoff…');
     try{
-      const response=await fetch('http://127.0.0.1:8767/handoff',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sessionId:id})});
+      const response=await fetch('/handoff',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sessionId:id})});
       const result=await response.json();if(!response.ok)throw Error(result.error||'Handoff failed');
       const prompt=`Please continue my earlier conversation. Read ${result.path}/README.md and recent.md first. ${$('#chat-draft').value.trim()?`My next request: ${$('#chat-draft').value.trim()}\n\n`:'Ask what I want to do next. '}Inspect the project before acting. Use targeted searches and short excerpts from transcript.json only as needed to conserve tokens.`;
       reset(`Handoff ready in ${result.path}. Open ${target} with this prompt, or copy it:`);
@@ -101,7 +101,7 @@ async function shareClaude(id,session){
   const dialog=$('#handoff-dialog'),body=$('#handoff-body'),actions=$('#handoff-actions');
   const reset=message=>{body.replaceChildren();actions.replaceChildren();const p=document.createElement('p');p.textContent=message;body.append(p)};
   const close=()=>dialog.close();
-  const call=async(path,data)=>{const r=await fetch(`http://127.0.0.1:8767/${path}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const result=await r.json();if(!r.ok)throw Error(result.error||'Request failed');return result};
+  const call=async(path,data)=>{const r=await fetch(`/${path}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const result=await r.json();if(!r.ok)throw Error(result.error||'Request failed');return result};
   const failure=error=>{reset(`Could not share this chat: ${error.message}. Make sure the local handoff companion is running and Claude Desktop is closed before applying.`);actions.append(handoffButton('Close',close))};
   reset('Loading Claude Desktop account folders…');dialog.showModal();
   try{
@@ -165,3 +165,47 @@ async function open(id){
 $('#search').addEventListener('input',e=>{state.query=e.target.value.trim().toLowerCase();state.searchHits=null;const run=++state.searchRun;clearTimeout(state.searchTimer);draw();if(state.query)state.searchTimer=setTimeout(()=>searchMessages(state.query,run),150);else document.querySelectorAll('.search-match').forEach(el=>el.classList.remove('search-match'))});start();
 
 $('#scroll-bottom').onclick=()=>$('#chat-scroll').scrollTo({top:$('#chat-scroll').scrollHeight,behavior:'smooth'});
+
+// Claude Desktop exposes a last-known account ID, which is not proof of an active login.
+async function refreshCurrentAccount(){
+  const button=document.getElementById('current-account'), name=document.getElementById('current-account-name');
+  try{
+    const response=await fetch('/desktop-targets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sourceAccounts:[]})});
+    if(!response.ok)throw new Error('Account status unavailable');
+    const info=await response.json();
+    name.textContent=info.currentAccountLabel || 'Unnamed account';
+    button.title=info.claudeRunning ? 'Click to name or update this account. Confirm it in Claude Desktop.' : 'Claude Desktop is closed. Open it to name this account.';
+  }catch(error){name.textContent='Helper unavailable';button.title='Start the One Session handoff helper to see the account.'}
+}
+const accountDialog=document.getElementById('account-dialog'), accountForm=document.getElementById('account-form');
+const accountInput=document.getElementById('account-label'), accountFeedback=document.getElementById('account-feedback');
+document.getElementById('current-account').addEventListener('click',async()=>{
+  accountForm.reset(); accountFeedback.textContent=''; document.getElementById('account-edit').hidden=true;
+  document.getElementById('account-dialog-current').hidden=false; document.getElementById('account-rename').hidden=false; document.getElementById('account-rename').disabled=true;
+  document.getElementById('account-dialog-current').textContent='Checking…';
+  document.getElementById('account-save').disabled=true;
+  accountDialog.showModal();
+  try{
+    const response=await fetch('/desktop-targets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sourceAccounts:[]})});
+    if(!response.ok)throw new Error('Account status unavailable. Make sure the local helper is running.');
+    const info=await response.json();
+    document.getElementById('account-dialog-current').textContent=info.currentAccountLabel || 'Unnamed account';
+    accountInput.value=info.currentAccountLabel || '';
+    document.getElementById('account-rename').disabled=!info.canIdentifyCurrent;
+    if(!info.canIdentifyCurrent)accountFeedback.textContent='Open Claude Desktop and sign in before saving an account name.';
+  }catch(error){document.getElementById('account-dialog-current').textContent='Unavailable';accountFeedback.textContent=error.message}
+});
+document.getElementById('account-close').onclick=()=>accountDialog.close();
+document.getElementById('account-rename').onclick=()=>{document.getElementById('account-save').disabled=false;document.getElementById('account-dialog-current').hidden=true;document.getElementById('account-rename').hidden=true;document.getElementById('account-edit').hidden=false;accountInput.focus()};
+document.getElementById('account-cancel').onclick=()=>accountDialog.close();
+accountForm.addEventListener('submit',async event=>{
+  event.preventDefault();
+  const save=document.getElementById('account-save'); save.disabled=true; accountFeedback.textContent='Saving…';
+  try{
+    const response=await fetch('/desktop-account-label',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({label:accountInput.value.trim()})});
+    const result=await response.json();if(!response.ok)throw new Error(result.error||'Could not save account name');
+    await refreshCurrentAccount(); accountDialog.close();
+  }catch(error){accountFeedback.textContent=error.message; save.disabled=false}
+});
+refreshCurrentAccount();
+setInterval(refreshCurrentAccount,5000);
