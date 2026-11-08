@@ -179,12 +179,12 @@ def default_desktop_index() -> Path:
     return Path.home() / ".config" / "Claude" / "claude-code-sessions"
 
 
-def main() -> None:
+def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, default=Path.home() / ".claude" / "projects")
     parser.add_argument("--output", type=Path, default=Path(__file__).parent / "data")
     parser.add_argument("--desktop-index", type=Path, default=default_desktop_index(), help="Claude Desktop chat index directory")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     desktop = desktop_indexes(args.desktop_index)
     if not args.source.exists():
         raise SystemExit(f"Transcript directory not found: {args.source}")

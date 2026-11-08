@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Create local, bounded handoffs for the archive."""
 import json
+import os
 import re
 import shutil
 import uuid
@@ -9,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import desktop_copy
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(os.environ.get('ONESESSION_DATA_DIR', Path(__file__).resolve().parent))
 ORIGINS = {'http://127.0.0.1:8000', 'http://localhost:8000'}
 
 
