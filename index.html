@@ -4,16 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#f6f5f1">
-  <title>Cloud Chat Archive</title>
+  <title>One Session</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header class="topbar"><a class="brand" href="#">CLOUD<span>/</span>ARCHIVE</a><div class="header-actions"><span class="local-tag">LOCAL · READ ONLY</span><a id="open-browser" href="/" target="_blank" rel="noopener">Continue in browser ↗</a></div></header>
+  <header class="topbar"><a class="brand" href="#">ONE<span>/</span>SESSION</a><div class="header-actions"><span class="local-tag">LOCAL · PRIVATE</span><a id="open-browser" href="/" target="_blank" rel="noopener">Continue in browser ↗</a></div></header>
   <main>
     <section class="intro"><p class="eyebrow">YOUR WORK, REMEMBERED</p><h1>Conversations <em>with context.</em></h1><p class="lede">A quiet place to revisit the thinking behind your Claude Code sessions.</p></section>
     <section class="toolbar"><label class="search"><span>⌕</span><input id="search" type="search" placeholder="Search conversations, projects, messages…" autocomplete="off"></label><div id="count" class="count">Loading archive…</div></section>
     <div class="layout"><aside><p class="section-label">WORKSPACES &amp; SESSIONS</p><nav id="projects" class="projects" aria-label="Project and conversation tree"></nav><p class="privacy-note">Private archive<br><span>Stored in your local project folder</span></p></aside><section id="sessions" class="sessions" aria-live="polite"></section></div>
-    <section id="reader" class="reader hidden" aria-label="Conversation reader"><div id="conversation"></div></section>
+    <section id="reader" class="reader hidden" aria-label="Conversation reader"><div class="chat-pane"><div id="chat-scroll" class="chat-scroll"><div id="conversation"></div></div><button id="scroll-bottom" class="scroll-bottom" type="button" aria-label="Scroll to latest message" title="Scroll to latest message">↓</button></div><div class="chat-composer"><textarea id="chat-draft" aria-label="Message for the next agent" placeholder="What would you like to do next?"></textarea><p>Your message is included when you prepare a new handoff.</p><div class="handoff-actions"><button type="button" data-share-claude><img src="assets/claude-color.svg" alt="">Share with another Claude account</button><button type="button" data-handoff="Claude Code"><img src="assets/claude-color.svg" alt="">Continue in Claude Code</button><button type="button" data-handoff="Codex"><img src="assets/codex-color.svg" alt="">Continue in Codex</button><button type="button" data-handoff="another desktop agent">Other agent</button></div></div></section>
   </main>
   <dialog id="handoff-dialog" aria-labelledby="handoff-title">
     <div class="handoff-dialog-content">

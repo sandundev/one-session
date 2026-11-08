@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+import desktop_copy
 
 ROOT = Path(__file__).resolve().parent
 ORIGINS = {'http://127.0.0.1:8000', 'http://localhost:8000'}
@@ -62,7 +62,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self):
-        if self.headers.get('Origin') not in ORIGINS or self.path != '/handoff' or self.headers.get('Content-Type', '').split(';')[0] != 'application/json':
+        if self.headers.get('Origin') not in ORIGINS or self.path not in {'/handoff', '/desktop-targets', '/desktop-account-label', '/desktop-preview', '/desktop-copy'} or self.headers.get('Content-Type', '').split(';')[0] != 'application/json':
             self.reply(403, {'error': 'Request not allowed'})
             return
         try:
@@ -70,9 +70,35 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= 4096:
                 raise ValueError('Invalid request size')
             request = json.loads(self.rfile.read(length))
-            folder = create_handoff(request['sessionId'])
-            self.reply(200, {'path': folder})
-        except (ValueError, KeyError, json.JSONDecodeError, FileNotFoundError) as e:
+            if self.path == '/handoff':
+                self.reply(200, {'path': create_handoff(request['sessionId'])})
+            elif self.path == '/desktop-targets':
+                root = desktop_copy.desktop_root()
+                labels = desktop_copy.account_labels()
+                source_accounts = request.get('sourceAccounts', [])
+                if not isinstance(source_accounts, list) or any(not isinstance(a, str) or not desktop_copy.UUID.fullmatch(a) for a in source_accounts):
+                    raise ValueError('Invalid source account list')
+                targets = [{'account': account.name, 'accountLabel': labels[account.name], 'organization': org.name}
+                           for account in sorted(root.glob('*')) if account.is_dir() and desktop_copy.UUID.fullmatch(account.name) and account.name in labels
+                           for org in sorted(account.iterdir()) if org.is_dir() and desktop_copy.UUID.fullmatch(org.name)]
+                self.reply(200, {'targets': targets, 'claudeRunning': desktop_copy.desktop_running(),
+                                 'currentAccountKnown': desktop_copy.current_account_id() in labels,
+                                 'canIdentifyCurrent': bool(desktop_copy.current_account_id()) and desktop_copy.desktop_running(),
+                                 'currentAccountIsSource': desktop_copy.current_account_id() in source_accounts and desktop_copy.current_account_id() not in labels,
+                                 'sourceAccountLabels': [labels[a] for a in source_accounts if a in labels],
+                                 'sourceAccountsKnown': all(a in labels for a in source_accounts),
+                                 'currentAccountLabel': labels.get(desktop_copy.current_account_id())})
+            elif self.path == '/desktop-account-label':
+                self.reply(200, {'label': desktop_copy.label_current_account(request.get('label'))})
+            else:
+                session_id = request['sessionId']
+                if not isinstance(session_id, str) or not re.fullmatch(r'[A-Za-z0-9._-]{1,160}', session_id):
+                    raise ValueError('Invalid session ID')
+                session_path = ROOT / 'data' / 'sessions' / (session_id + '.json')
+                session = json.loads(session_path.read_text(encoding='utf-8'))
+                result = desktop_copy.copy_chat(desktop_copy.desktop_root(), session['sourceSessionId'], request['account'], request['organization'], self.path == '/desktop-copy')
+                self.reply(200, result)
+        except (ValueError, KeyError, TypeError, RuntimeError, json.JSONDecodeError, FileNotFoundError) as e:
             self.reply(400, {'error': str(e)})
         except OSError:
             self.reply(500, {'error': 'Unable to create handoff folder'})
