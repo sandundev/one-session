@@ -3,18 +3,33 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#f6f5f1">
-  <title>Cloud Chat Archive</title>
-  <link rel="stylesheet" href="styles.css">
+  <meta name="theme-color" content="#f8fbff">
+  <title>One Session</title>
+  <link rel="stylesheet" href="styles.css?v=coffee-1">
 </head>
 <body>
-  <header class="topbar"><a class="brand" href="#">CLOUD<span>/</span>ARCHIVE</a><div class="header-actions"><span class="local-tag">LOCAL · READ ONLY</span><a id="open-browser" href="/" target="_blank" rel="noopener">Continue in browser ↗</a></div></header>
+  <header class="topbar">
+    <a class="brand" href="#"><span class="brand-mark" aria-hidden="true">✦</span><span class="brand-name">one<span>session</span><small>YOUR AI WORKSPACE</small></span></a>
+    <div class="header-actions">
+      <a class="coffee-link" href="https://buymeacoffee.com/sandun" target="_blank" rel="noopener noreferrer">☕ Buy me a coffee</a><span class="local-tag"><span aria-hidden="true">●</span> PRIVATE &amp; LOCAL</span>
+      <button id="current-account" type="button" title="Name the last known Claude Desktop account"><span class="account-avatar" aria-hidden="true">✳</span><span class="account-details"><span class="account-caption">CLAUDE ACCOUNT · LAST KNOWN</span><span id="current-account-name">Checking…</span></span><span class="account-chevron" aria-hidden="true">⌄</span></button>
+      <a id="open-browser" href="/" target="_blank" rel="noopener">Open in browser <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
   <main>
     <section class="intro"><p class="eyebrow">YOUR WORK, REMEMBERED</p><h1>Conversations <em>with context.</em></h1><p class="lede">A quiet place to revisit the thinking behind your Claude Code sessions.</p></section>
     <section class="toolbar"><label class="search"><span>⌕</span><input id="search" type="search" placeholder="Search conversations, projects, messages…" autocomplete="off"></label><div id="count" class="count">Loading archive…</div></section>
     <div class="layout"><aside><p class="section-label">WORKSPACES &amp; SESSIONS</p><nav id="projects" class="projects" aria-label="Project and conversation tree"></nav><p class="privacy-note">Private archive<br><span>Stored in your local project folder</span></p></aside><section id="sessions" class="sessions" aria-live="polite"></section></div>
-    <section id="reader" class="reader hidden" aria-label="Conversation reader"><div id="conversation"></div></section>
+    <section id="reader" class="reader hidden" aria-label="Conversation reader"><div class="chat-pane"><div id="chat-scroll" class="chat-scroll"><div id="conversation"></div></div><button id="scroll-bottom" class="scroll-bottom" type="button" aria-label="Scroll to latest message" title="Scroll to latest message">↓</button></div><div class="chat-composer"><textarea id="chat-draft" aria-label="Message for the next agent" placeholder="What would you like to do next?"></textarea><p>Your message is included when you prepare a new handoff.</p><div class="handoff-actions"><button type="button" data-share-claude><img src="assets/claude-color.svg" alt="">Share with another Claude account</button><button type="button" data-handoff="Claude Code"><img src="assets/claude-color.svg" alt="">Continue in Claude Code</button><button type="button" data-handoff="Codex"><img src="assets/codex-color.svg" alt="">Continue in Codex</button><button type="button" data-handoff="another desktop agent">Other agent</button></div></div></section>
   </main>
+  <dialog id="account-dialog" aria-labelledby="account-dialog-title">
+    <form id="account-form">
+      <div class="account-dialog-heading"><div><p class="account-dialog-eyebrow">CLAUDE DESKTOP</p><h2 id="account-dialog-title">Last known account</h2></div><button type="button" id="account-close" aria-label="Close">×</button></div>
+      <div class="account-dialog-current"><strong id="account-dialog-current">Checking…</strong><button type="button" id="account-rename" disabled>Rename</button></div>
+      <div id="account-edit" hidden><label class="account-label" for="account-label">Account name</label><input id="account-label" type="text" maxlength="80" required autocomplete="off"><label class="account-confirm"><input id="account-confirm" type="checkbox" required> I’ve confirmed this account in Claude Desktop.</label><div class="account-dialog-actions"><button type="button" id="account-cancel">Cancel</button><button type="submit" id="account-save">Save name</button></div></div>
+      <p id="account-feedback" role="status" aria-live="polite"></p>
+    </form>
+  </dialog>
   <dialog id="handoff-dialog" aria-labelledby="handoff-title">
     <div class="handoff-dialog-content">
       <h2 id="handoff-title">Continue this conversation</h2>
@@ -24,6 +39,6 @@
   </dialog>
   <script src="node_modules/marked/lib/marked.umd.js"></script>
   <script src="node_modules/dompurify/dist/purify.min.js"></script>
-  <script src="app.js"></script>
+  <script src="app.js?v=coffee-1"></script>
 </body>
 </html>

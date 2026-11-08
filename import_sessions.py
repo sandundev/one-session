@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
+import sys
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -147,11 +149,43 @@ def normalize(path: Path) -> dict[str, Any] | None:
     }
 
 
+def desktop_indexes(root: Path) -> dict[str, list[dict[str, Any]]]:
+    """Read account-specific Desktop entries without changing Claude's files."""
+    found: dict[str, list[dict[str, Any]]] = {}
+    if not root.is_dir():
+        return found
+    for path in sorted(root.glob("*/*/local_*.json")):
+        if (path.parent / ("deleted_" + path.stem.removeprefix("local_"))).exists():
+            continue
+        try:
+            entry = json.loads(path.read_text(encoding="utf-8"))
+            cli_id = entry.get("cliSessionId")
+            if not isinstance(cli_id, str) or not cli_id:
+                continue
+            account, org = path.parent.parent.name, path.parent.name
+            record = {"account": account, "organization": org, "archived": bool(entry.get("isArchived"))}
+            if record not in found.setdefault(cli_id, []):
+                found[cli_id].append(record)
+        except (OSError, ValueError, AttributeError):
+            continue
+    return found
+
+
+def default_desktop_index() -> Path:
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "Claude" / "claude-code-sessions"
+    if os.name == "nt" and os.environ.get("APPDATA"):
+        return Path(os.environ["APPDATA"]) / "Claude" / "claude-code-sessions"
+    return Path.home() / ".config" / "Claude" / "claude-code-sessions"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, default=Path.home() / ".claude" / "projects")
     parser.add_argument("--output", type=Path, default=Path(__file__).parent / "data")
+    parser.add_argument("--desktop-index", type=Path, default=default_desktop_index(), help="Claude Desktop chat index directory")
     args = parser.parse_args()
+    desktop = desktop_indexes(args.desktop_index)
     if not args.source.exists():
         raise SystemExit(f"Transcript directory not found: {args.source}")
 
@@ -175,6 +209,7 @@ def main() -> None:
         relative_path = source.relative_to(args.source).as_posix()
         path_key = hashlib.sha256(relative_path.encode("utf-8")).hexdigest()[:10]
         session["sourceSessionId"] = source_id
+        session["desktopAccounts"] = desktop.get(source_id, [])
         session["id"] = f"{source_id}-{path_key}"
         safe_id = re.sub(r"[^A-Za-z0-9._-]", "_", session["id"])
         serialized = json.dumps(session, ensure_ascii=False, separators=(",", ":"))
@@ -182,7 +217,7 @@ def main() -> None:
         archive_hash.update(serialized.encode("utf-8"))
         (sessions_dir / f"{safe_id}.json").write_text(serialized, encoding="utf-8")
         search_docs.append({"id": session["id"], "parentId": None, "text": " ".join(part for m in session["messages"] for part in [m["text"], *(w.get("description", "") if w["kind"] == "tool_use" else w.get("content", "") if w["kind"] == "assistant_update" else "" for w in m["work"]) ] if part)})
-        metadata = {k: session[k] for k in ("id", "sourceSessionId", "title", "project", "projectPath", "startedAt", "updatedAt", "messageCount", "worktree", "agentId")}
+        metadata = {k: session[k] for k in ("id", "sourceSessionId", "title", "project", "projectPath", "startedAt", "updatedAt", "messageCount", "worktree", "agentId", "desktopAccounts")}
         if source.parent.name == "subagents":
             pending_children.append((str(source.parent.parent.parent), source.parent.parent.name, metadata))
         else:
@@ -225,6 +260,7 @@ def main() -> None:
         obsolete_file = sessions_dir / f"{re.sub(r'[^A-Za-z0-9._-]', '_', obsolete_id)}.json"
         obsolete_file.unlink(missing_ok=True)
     print(f"Imported {len(index)} sessions from {args.source} into {args.output}")
+    print(f"Found Desktop index entries for {len(desktop)} unique conversations in {args.desktop_index}")
 
 
 if __name__ == "__main__":
