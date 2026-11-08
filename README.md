@@ -6,7 +6,7 @@ Browse your local Claude Code conversations and prepare a handoff to Claude Code
 
 ## Download
 
-[Download for macOS (Apple Silicon)](https://example.com/one-session-download.dmg) — placeholder link; installer hosting is not set up yet.
+[Download for macOS (Apple Silicon)](https://github.com/sandundev/one-session/releases/download/v0.1.0-preview/One-Session-Apple-Silicon-v2.dmg) — preview build for Apple Silicon. It is not notarized by Apple.
 
 ## Get started
 
