@@ -1,5 +1,5 @@
 if (navigator.userAgent.includes('OneSessionDesktop')) document.getElementById('open-browser').hidden=false;
-const state={all:[],project:'All projects',query:'',details:new Map(),searchHits:null,searchRun:0,searchIndex:null,version:'',rendered:new Map(),openRun:0,searchTimer:null};
+const state={all:[],account:'all',workspace:'all',targets:[],workspaceLabels:{},project:'All projects',query:'',details:new Map(),searchHits:null,searchRun:0,searchIndex:null,version:'',rendered:new Map(),openRun:0,searchTimer:null};
 const $=s=>document.querySelector(s);
 $('#open-browser').href=location.href;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -7,13 +7,87 @@ marked.use({renderer:{html(token){return esc(token.text)}}});
 const formatDate=s=>{if(!s)return 'DATE UNKNOWN';const d=new Date(s);return Number.isNaN(+d)?'DATE UNKNOWN':new Intl.DateTimeFormat(undefined,{year:'numeric',month:'short',day:'2-digit'}).format(d).toUpperCase()};
 function renderText(text){return DOMPurify.sanitize(marked.parse(String(text??''),{breaks:true}),{FORBID_TAGS:['img','style']})}
 function renderPlain(text){return esc(text)}
-async function start(){try{const version=await fetch('data/version.json',{cache:'no-store'});if(!version.ok)throw Error();state.version=(await version.json()).version;const r=await fetch(`data/index.json?v=${state.version}`,{cache:'force-cache'});if(!r.ok)throw Error();state.all=await r.json();draw();route();(window.requestIdleCallback||window.setTimeout)(()=>loadSearch().catch(()=>{}))}catch{$('#count').textContent='ARCHIVE NOT IMPORTED';$('#projects').innerHTML='';$('#sessions').innerHTML='<div class="empty">No archive index found.<br><br>Run <code>python3 import_sessions.py</code> in this folder, then refresh.</div>';}}
+async function start(attempt=0){
+  try{
+    const version=await fetch('data/version.json',{cache:'no-store'});if(!version.ok)throw Error('Archive version unavailable');
+    const archiveVersion=(await version.json()).version;
+    const response=await fetch(`data/index.json?v=${encodeURIComponent(archiveVersion)}`,{cache:'no-store'});if(!response.ok)throw Error('Archive index unavailable');
+    const sessions=await response.json();if(!Array.isArray(sessions))throw Error('Archive index invalid');
+    state.version=archiveVersion;state.all=sessions;await loadAccounts();draw();await route();
+    (window.requestIdleCallback||window.setTimeout)(()=>loadSearch().catch(()=>{}));
+    return true;
+  }catch(error){
+    console.error('Unable to load archive:',error);
+    if(attempt<3){$('#count').textContent='LOADING CHATS';$('#sessions').innerHTML='<div class="empty">Preparing your conversations…</div>';setTimeout(()=>start(attempt+1),1500);return false}
+    $('#count').textContent='UNABLE TO LOAD';$('#projects').replaceChildren();
+    $('#sessions').innerHTML='<div class="empty">Couldn’t load your conversations. Make sure One Session is running, then try again.<br><br><button type="button" id="retry-archive">Try again</button></div>';
+    async function retryArchive(){
+      const button=$('#retry-archive');button.disabled=true;button.textContent='Preparing conversations…';
+      try{
+        await rebuildArchive();
+      }catch(error){$('#sessions').innerHTML='<div class="empty"><span id="archive-error"></span><br><br><button type="button" id="retry-archive">Try again</button></div>';$('#archive-error').textContent=error.message||'Could not reach One Session. Restart the app and try again.';$('#retry-archive').onclick=retryArchive}
+    }
+    $('#retry-archive').onclick=retryArchive;
+    return false;
+  }
+}
+async function rebuildArchive(){
+  const response=await fetch('/archive-refresh',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+  const result=await response.json();if(!response.ok)throw Error(result.error||'Could not refresh the archive.');
+  const draft=$('#chat-draft').value;state.searchIndex=null;state.searchHits=null;state.details.clear();state.rendered.clear();
+  const loaded=await start();$('#chat-draft').value=draft;
+  if(!loaded)throw Error('The archive was refreshed, but it could not be loaded yet. Please try again.');
+  if(state.query){const run=++state.searchRun;await searchMessages(state.query,run)}
+}
+$('#refresh-sessions').addEventListener('click',async()=>{
+  const button=$('#refresh-sessions'),status=$('#refresh-status');button.disabled=true;button.classList.add('refreshing');status.className='sr-only';status.textContent='Refreshing sessions…';
+  try{await rebuildArchive();status.textContent='Sessions refreshed.'}
+  catch(error){status.className='refresh-error';status.textContent='Could not refresh sessions: '+(error.message||'Please try again.')}
+  finally{button.disabled=false;button.classList.remove('refreshing')}
+});
 function searchText(value){return String(value??'').toLowerCase().replace(/[`"“”]/g,'').replace(/\bsaved\b/g,'save').replace(/\s+/g,' ').trim()}
 function matches(s){return state.searchHits===null||state.searchHits.has(s.id)||searchText(`${s.title} ${s.project} ${s.projectPath} ${s.worktree}`).includes(searchText(state.query))}
-function visible(){return state.all.filter(s=>(state.project==='All projects'||s.project===state.project)&&(!state.query||matches(s)||(s.children||[]).some(matches)));}
+function accountMatches(s){const entries=s.desktopAccounts||[];if(state.account==='all')return true;if(state.account==='unidentified')return !entries.length;return entries.some(a=>a.account===state.account&&(state.workspace==='all'||a.organization===state.workspace))}
+function visible(){return state.all.filter(s=>accountMatches(s)&&(state.project==='All projects'||s.project===state.project)&&(!state.query||matches(s)||(s.children||[]).some(matches)));}
+async function loadAccounts(){
+  try{
+    const response=await fetch('/desktop-targets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sourceAccounts:[]})});
+    if(!response.ok)throw Error();
+    const info=await response.json();state.targets=info.targets;state.workspaceLabels=info.workspaceLabels||{};
+    $('#account-filter-feedback').textContent='';
+  }catch{state.targets=[];$('#account-filter-feedback').textContent='Account details unavailable. Refresh to try again.'}
+  renderAccountFilters();
+}
+function renderAccountFilters(){
+  const account=$('#account-filter'),workspace=$('#workspace-filter');
+  const ids=[...new Set([...state.targets.map(t=>t.account),...state.all.flatMap(s=>(s.desktopAccounts||[]).map(a=>a.account))])];
+  if(state.account!=='all'&&state.account!=='unidentified'&&!ids.includes(state.account))state.account='all';
+  account.innerHTML='<option value="all">All accounts</option>'+ids.map(id=>`<option value="${esc(id)}">${esc(state.targets.find(t=>t.account===id)?.accountLabel||'Unnamed account …'+id.slice(-6))}</option>`).join('')+'<option value="unidentified">Unidentified</option>';
+  account.value=state.account;
+  const wrap=$('#workspace-filter-wrap');wrap.hidden=state.account==='all'||state.account==='unidentified';
+  if(wrap.hidden){state.workspace='all';return}
+  const entries=state.targets.filter(t=>t.account===state.account);
+  for(const session of state.all)for(const a of session.desktopAccounts||[])if(a.account===state.account&&!entries.some(t=>t.organization===a.organization))entries.push({account:a.account,organization:a.organization,workspaceLabel:state.workspaceLabels[a.account+':'+a.organization]});
+  if(state.workspace!=='all'&&!entries.some(t=>t.organization===state.workspace))state.workspace='all';
+  workspace.innerHTML='<option value="all">All Claude workspaces</option>'+entries.map(t=>`<option value="${esc(t.organization)}">${esc(t.workspaceLabel||'Workspace …'+t.organization.slice(-6))}</option>`).join('');
+  workspace.value=state.workspace;
+  const target=entries.find(t=>t.organization===state.workspace);
+  $('#workspace-rename').hidden=!target;
+  $('#workspace-details').textContent=target?`${target.chatCount??'Unknown'} local Code entries${target.latestChatAt?' · Latest recorded '+formatDate(target.latestChatAt):''}${target.recentChatTitles?.length?' · '+target.recentChatTitles.join(', '):''}`:'Choose a workspace to see details or name it.';
+  $('#workspace-form').hidden=true;$('#workspace-feedback').textContent='';
+}
+$('#account-filter').addEventListener('change',event=>{state.account=event.target.value;state.workspace='all';state.project='All projects';renderAccountFilters();draw()});
+$('#workspace-filter').addEventListener('change',event=>{state.workspace=event.target.value;state.project='All projects';renderAccountFilters();draw()});
+$('#workspace-rename').addEventListener('click',()=>{const target=state.targets.find(t=>t.account===state.account&&t.organization===state.workspace);$('#workspace-name').value=target?.workspaceLabel||'';$('#workspace-form').hidden=false;$('#workspace-name').focus()});
+$('#workspace-cancel').addEventListener('click',()=>{$('#workspace-form').hidden=true;$('#workspace-feedback').textContent=''});
+$('#workspace-form').addEventListener('submit',async event=>{
+  event.preventDefault();const button=event.submitter;button.disabled=true;$('#workspace-feedback').textContent='Saving…';
+  try{const response=await fetch('/workspace-label',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({account:state.account,organization:state.workspace,label:$('#workspace-name').value})});const result=await response.json();if(!response.ok)throw Error(result.error||'Could not save workspace name');await loadAccounts();$('#workspace-feedback').textContent='Workspace name saved.'}
+  catch(error){$('#workspace-feedback').textContent=error.message||'Could not save workspace name.'}finally{button.disabled=false}
+});
 function childRows(session){return (session.children||[]).filter(matches).map(ch=>`<button class="tree-child" data-open="${esc(ch.id)}"><span class="child-mark">↳</span><span>${esc(ch.title||'Side task')}</span><small>${esc(ch.agentId||'agent')}</small></button>`).join('')}
 function sessionNode(s){return `<details class="tree-session" ${s.children?.length?'open':''}><summary><span class="tree-caret">›</span><button class="tree-chat" data-open="${esc(s.id)}">${esc(s.title||'Untitled session')}</button><small>${s.messageCount||0}</small></summary>${s.children?.length?`<div class="tree-children">${childRows(s)}</div>`:''}</details>`}
-function draw(){const selected=visible(),projects=[...new Set(state.all.map(s=>s.project||'Unknown project'))].sort();$('#projects').innerHTML=`<button class="project ${state.project==='All projects'?'active':''}" data-project="All projects">All workspaces <small>${state.all.length}</small></button>`+projects.map(name=>{const rows=selected.filter(s=>s.project===name).sort((a,b)=>(b.updatedAt||'').localeCompare(a.updatedAt||''));if(!rows.length)return '';const worktrees=[...new Set(rows.map(s=>s.worktree).filter(Boolean))];const main=rows.filter(s=>!s.worktree);return `<details class="tree-project" open><summary><span class="repo-icon">⌂</span><span class="repo-name">${esc(name)}</span><small>${rows.length}</small></summary><div class="tree-group">${main.map(sessionNode).join('')}${worktrees.map(w=>`<details class="tree-worktree"><summary><span class="tree-caret">›</span><span>${esc(w)}</span><small>${rows.filter(s=>s.worktree===w).length}</small></summary><div class="tree-group">${rows.filter(s=>s.worktree===w).map(sessionNode).join('')}</div></details>`).join('')}</div></details>`}).join('');$('#count').textContent=`${selected.length} CHATS`;$('#sessions').innerHTML=selected.length?[...selected].sort((a,b)=>(b.updatedAt||'').localeCompare(a.updatedAt||'')).map(s=>`<article class="session" data-open="${esc(s.id)}"><div class="date">${formatDate(s.updatedAt)}</div><div><h2>${esc(s.title||'Untitled session')}</h2><p>${esc(s.project||'Unknown project')}${s.worktree?` · ${esc(s.worktree)}`:''} · ${s.messageCount||0} messages</p></div><span class="arrow">↗</span></article>`).join(''):'<div class="empty">No matching conversations.</div>';document.querySelectorAll('[data-project]').forEach(b=>b.onclick=()=>{state.project=b.dataset.project;draw()});document.querySelectorAll('[data-open]').forEach(b=>b.onclick=e=>{e.preventDefault();e.stopPropagation();navigate(b.dataset.open)});}
+function draw(){const selected=visible(),projects=[...new Set(state.all.map(s=>s.project||'Unknown project'))].sort();$('#projects').innerHTML=`<button class="project ${state.project==='All projects'?'active':''}" data-project="All projects">All projects <small>${state.all.filter(accountMatches).length}</small></button>`+projects.map(name=>{const rows=selected.filter(s=>s.project===name).sort((a,b)=>(b.updatedAt||'').localeCompare(a.updatedAt||''));if(!rows.length)return '';const worktrees=[...new Set(rows.map(s=>s.worktree).filter(Boolean))];const main=rows.filter(s=>!s.worktree);return `<details class="tree-project" open><summary><span class="repo-icon">⌂</span><span class="repo-name">${esc(name)}</span><small>${rows.length}</small></summary><div class="tree-group">${main.map(sessionNode).join('')}${worktrees.map(w=>`<details class="tree-worktree"><summary><span class="tree-caret">›</span><span>${esc(w)}</span><small>${rows.filter(s=>s.worktree===w).length}</small></summary><div class="tree-group">${rows.filter(s=>s.worktree===w).map(sessionNode).join('')}</div></details>`).join('')}</div></details>`}).join('');$('#count').textContent=`${selected.length} CHATS`;$('#sessions').innerHTML=selected.length?[...selected].sort((a,b)=>(b.updatedAt||'').localeCompare(a.updatedAt||'')).map(s=>`<article class="session" data-open="${esc(s.id)}"><div class="date">${formatDate(s.updatedAt)}</div><div><h2>${esc(s.title||'Untitled session')}</h2><p>${esc(s.project||'Unknown project')}${s.worktree?` · ${esc(s.worktree)}`:''} · ${s.messageCount||0} messages${new Set((s.desktopAccounts||[]).map(a=>a.account)).size>1?' · Listed in multiple accounts':''}</p></div><span class="arrow">↗</span></article>`).join(''):'<div class="empty">No matching conversations.</div>';document.querySelectorAll('[data-project]').forEach(b=>b.onclick=()=>{state.project=b.dataset.project;draw()});document.querySelectorAll('[data-open]').forEach(b=>b.onclick=e=>{e.preventDefault();e.stopPropagation();navigate(b.dataset.open)});}
 function keepRecent(cache,key,value,limit){cache.delete(key);cache.set(key,value);while(cache.size>limit)cache.delete(cache.keys().next().value);return value}
 function detail(id){
   if(state.details.has(id))return keepRecent(state.details,id,state.details.get(id),4);
@@ -30,7 +104,7 @@ function close(){history.pushState(null,'',location.pathname);$('#open-browser')
 function showList(){state.openRun++;$('#reader').classList.add('hidden');$('#sessions').classList.remove('hidden')}
 function navigate(id){history.pushState(null,'',`?session=${encodeURIComponent(id)}`);$('#open-browser').href=location.href;open(id)}
 function scrollToAnchor(){const id=decodeURIComponent(location.hash.slice(1));if(!id)return;const el=document.getElementById(id);if(el){for(let p=el.parentElement;p;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true;el.scrollIntoView({block:'start'})}}
-function route(){$('#open-browser').href=location.href;const id=new URLSearchParams(location.search).get('session');if(id)open(id);else showList()}
+function route(){$('#open-browser').href=location.href;const id=new URLSearchParams(location.search).get('session');if(id)return open(id);else showList()}
 window.addEventListener('popstate',route);window.addEventListener('hashchange',()=>{$('#open-browser').href=location.href;scrollToAnchor()});
 function renderWork(work,groups){
   let html='', group=[];
@@ -104,10 +178,10 @@ async function shareClaude(id,session){
   const reset=message=>{body.replaceChildren();actions.replaceChildren();const p=document.createElement('p');p.textContent=message;body.append(p)};
   const close=()=>dialog.close();
   const call=async(path,data)=>{const r=await fetch(`/${path}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const result=await r.json();if(!r.ok)throw Error(result.error||'Request failed');return result};
-  const failure=error=>{reset(`Could not share this chat: ${error.message}. Make sure the local handoff companion is running and Claude Desktop is closed before applying.`);actions.append(handoffButton('Close',close))};
+  const failure=error=>{reset(error.message);actions.append(handoffButton('Close',close))};
   reset('Loading Claude Desktop account folders…');dialog.showModal();
   try{
-    const sourceAccounts=[...new Set((session.desktopAccounts||[]).map(a=>a.account))];
+    const sourceAccounts=[...new Set((session.desktopAccounts||[]).map(a=>a.account))],sourceWorkspaces=new Set((session.desktopAccounts||[]).map(a=>a.organization));
     const load=()=>call('desktop-targets',{sourceAccounts});
     const identify=async info=>{
       if(!info.canIdentifyCurrent){reset('Open Claude Desktop and sign in to name your account.');actions.append(handoffButton('Try again',async()=>{try{await show(await load())}catch(e){failure(e)}}),handoffButton('Close',close));return}
@@ -124,25 +198,35 @@ async function shareClaude(id,session){
         if(info.currentAccountIsSource&&info.canIdentifyCurrent)actions.append(handoffButton('Identify this account',()=>identify(info)));
         actions.append(handoffButton('Cancel',close));return;
       }
-      const sourceSet=new Set(sourceAccounts),destinations=info.targets.filter(t=>!sourceSet.has(t.account));
+      const sourceSet=new Set(sourceAccounts),destinations=info.targets;
       if(!destinations.length){reset(`✓ ${info.currentAccountLabel} identified. To add another account, sign out of Claude Desktop and sign in to the other account. Then return here to name it.`);actions.append(handoffButton('Try again',async()=>{try{await show(await load())}catch(e){failure(e)}}),handoffButton('Close',close));return}
-      const sourceName=info.sourceAccountLabels.join(', '),count=[...new Set(destinations.map(t=>t.account))].length;
-      reset(`This chat is listed under ${sourceName}. Found ${count} other identified Claude ${count===1?'account':'accounts'}. Choose a friendly name and workspace; unknown accounts stay hidden.`);
-      const select=document.createElement('select');select.setAttribute('aria-label','Destination Claude account and organization');
-      const placeholder=document.createElement('option');placeholder.textContent='Select a destination…';placeholder.value='';select.append(placeholder);
-      destinations.forEach((t,i)=>{const option=document.createElement('option');option.value=String(i);option.textContent=`${t.accountLabel} · workspace …${t.organization.slice(-6)}`;select.append(option)});body.append(select);
+      const sourceName=info.sourceAccountLabels.join(', '),accounts=[...new Map(destinations.map(t=>[t.account,t.accountLabel])).entries()];
+      reset(`This chat is listed under ${sourceName}. Choose an account to continue.`);
+      const select=document.createElement('select');select.setAttribute('aria-label','Destination Claude account');
+      const placeholder=document.createElement('option');placeholder.textContent='Select an account…';placeholder.value='';select.append(placeholder);
+      accounts.forEach(([account,label])=>{const option=document.createElement('option');option.value=account;option.textContent=label+(sourceSet.has(account)?' · already has this chat':'');select.append(option)});body.append(select);
+      const workspace=document.createElement('select');workspace.setAttribute('aria-label','Destination workspace');workspace.hidden=true;body.append(workspace);
       const feedback=document.createElement('p');feedback.setAttribute('role','status');body.append(feedback);
       actions.append(handoffButton('Cancel',close));
-      select.onchange=async()=>{
-        if(select.value==='')return;
-        const target=destinations[Number(select.value)],request={sessionId:id,account:target.account,organization:target.organization};
+      select.onchange=()=>{
+        feedback.textContent='';workspace.replaceChildren();workspace.hidden=true;
+        if(!select.value)return;
+        const choices=destinations.filter(t=>t.account===select.value).sort((a,b)=>(b.folderUpdatedAt||'').localeCompare(a.folderUpdatedAt||''));
+        if(choices.length===1){preview(choices[0]);return}
+        const prompt=document.createElement('option');prompt.value='';prompt.textContent='Select a workspace…';workspace.append(prompt);
+        choices.forEach(t=>{const option=document.createElement('option');option.value=t.organization;option.textContent=`${t.workspaceLabel||'Workspace …'+t.organization.slice(-6)} · ${t.chatCount??'?'} local chats${t.latestChatAt?' · latest chat '+formatDate(t.latestChatAt):' · no dated chat'}${t.recentChatTitles?.length?' · '+t.recentChatTitles.join(', '):''}${sourceWorkspaces.has(t.organization)?' · same ID as source chat':''}`;workspace.append(option)});
+        workspace.hidden=false;feedback.textContent='These are Claude Desktop Code session folders. Chat counts and recent titles are clues; they do not confirm which workspace is active.';
+      };
+      workspace.onchange=()=>{const target=destinations.find(t=>t.account===select.value&&t.organization===workspace.value);if(target)preview(target)};
+      const preview=async target=>{
+        const request={sessionId:id,account:target.account,organization:target.organization};
         feedback.textContent='Loading preview…';
         try{
           const result=await call('desktop-preview',request);
-          reset(`Share “${result.title}” from ${sourceName} to ${target.accountLabel} (workspace …${target.organization.slice(-6)}). This adds the existing local chat to Claude’s index; its history may be sent to Claude when continued. ${info.claudeRunning?'Quit Claude Desktop completely, then reopen this dialog to apply the share.':'Claude Desktop must be closed before applying.'}`);
-          if(!info.claudeRunning)actions.append(handoffButton('Share this chat',async()=>{try{const done=await call('desktop-copy',request);reset(`Chat entry copied. Backup: ${done.backup}. Reopen Claude in ${target.accountLabel} and look for the chat. This cross-account feature is experimental.`);actions.append(handoffButton('Done',close))}catch(e){failure(e)}}));
+          reset(`Share “${result.title}” with ${target.accountLabel} (workspace …${target.organization.slice(-6)})?`);
+          const share=handoffButton('Share',async()=>{share.disabled=true;try{await call('desktop-copy',request);reset(`Shared with ${target.accountLabel}. If you don’t see the chat, restart Claude Desktop and check the selected workspace.`);body.firstElementChild.classList.add('share-success');body.firstElementChild.setAttribute('role','status');actions.append(handoffButton('Done',close))}catch(e){failure(e)}});actions.append(share);
           actions.append(handoffButton('Cancel',close));
-        }catch(e){feedback.textContent=`Could not preview this destination: ${e.message}`}
+        }catch(e){feedback.textContent=e.message}
       };
     };
     await show(await load());
@@ -206,7 +290,7 @@ accountForm.addEventListener('submit',async event=>{
   try{
     const response=await fetch('/desktop-account-label',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({label:accountInput.value.trim()})});
     const result=await response.json();if(!response.ok)throw new Error(result.error||'Could not save account name');
-    await refreshCurrentAccount(); accountDialog.close();
+    await refreshCurrentAccount(); await loadAccounts(); accountDialog.close();
   }catch(error){accountFeedback.textContent=error.message; save.disabled=false}
 });
 refreshCurrentAccount();

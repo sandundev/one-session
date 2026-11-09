@@ -28,7 +28,7 @@ On Windows, run `py serve.py` after `npm install` if `python3` is unavailable.
 
 - By default, One Session reads `~/.claude/projects`. To use another folder, run `npm start -- --source /path/to/projects`.
 - Open a conversation to read it or prepare a handoff for another agent.
-- Sharing a Claude Code chat between accounts is experimental; it requires Claude Desktop to be closed before applying the share.
+- Sharing a Claude Code chat between accounts is experimental. If a shared chat does not appear, restart Claude Desktop and check the selected workspace.
 - Your archive and handoffs stay on your computer. Cloud-only chats are not imported.
 
 ## Uninstall on Mac

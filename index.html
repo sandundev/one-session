@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#f8fbff">
   <title>One Session</title>
-  <link rel="stylesheet" href="styles.css?v=coffee-1">
+  <link rel="stylesheet" href="styles.css?v=buttons-3">
 </head>
 <body>
   <header class="topbar">
@@ -18,8 +18,8 @@
   </header>
   <main>
     <section class="intro"><p class="eyebrow">YOUR WORK, REMEMBERED</p><h1>Conversations <em>with context.</em></h1><p class="lede">A quiet place to revisit the thinking behind your Claude Code sessions.</p></section>
-    <section class="toolbar"><label class="search"><span>⌕</span><input id="search" type="search" placeholder="Search conversations, projects, messages…" autocomplete="off"></label><div id="count" class="count">Loading archive…</div></section>
-    <div class="layout"><aside><p class="section-label">WORKSPACES &amp; SESSIONS</p><nav id="projects" class="projects" aria-label="Project and conversation tree"></nav><p class="privacy-note">Private archive<br><span>Stored in your local project folder</span></p></aside><section id="sessions" class="sessions" aria-live="polite"></section></div>
+    <section class="toolbar"><label class="search"><span>⌕</span><input id="search" type="search" placeholder="Search conversations, projects, messages…" autocomplete="off"></label><div id="count" class="count">Loading archive…</div><button id="refresh-sessions" type="button" title="Refresh sessions" aria-label="Refresh sessions"><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7v5h-5"/><path d="M4 17v-5h5"/><path d="M5.5 9a7 7 0 0 1 12-2L20 12M4 12l2.5 5a7 7 0 0 0 12-2"/></svg></button><span id="refresh-status" class="sr-only" role="status" aria-live="polite"></span></section>
+    <div class="layout"><aside><div class="sidebar-filters"><p class="section-label">CLAUDE ACCOUNTS</p><label for="account-filter">Account</label><select id="account-filter"><option value="all">All accounts</option></select><div id="workspace-filter-wrap" hidden><label for="workspace-filter">Claude workspace</label><select id="workspace-filter"></select><p id="workspace-details"></p><button id="workspace-rename" type="button">Name workspace</button><form id="workspace-form" hidden><label for="workspace-name">Workspace name</label><input id="workspace-name" maxlength="80" required autocomplete="off"><div><button type="submit">Save</button><button type="button" id="workspace-cancel">Cancel</button></div></form><p id="workspace-feedback" role="status"></p></div><p id="account-filter-feedback" role="status"></p></div><p class="section-label project-heading">PROJECTS &amp; SESSIONS</p><nav id="projects" class="projects" aria-label="Project and conversation tree"></nav><p class="privacy-note">Private archive<br><span>Stored in your local project folder</span></p></aside><section id="sessions" class="sessions" aria-live="polite"></section></div>
     <section id="reader" class="reader hidden" aria-label="Conversation reader"><div class="chat-pane"><div id="chat-scroll" class="chat-scroll"><div id="conversation"></div></div><button id="scroll-bottom" class="scroll-bottom" type="button" aria-label="Scroll to latest message" title="Scroll to latest message">↓</button></div><div class="chat-composer"><textarea id="chat-draft" aria-label="Message for the next agent" placeholder="What would you like to do next?"></textarea><p>Your message is included when you prepare a new handoff.</p><div class="handoff-actions"><button type="button" data-share-claude><img src="assets/claude-color.svg" alt="">Share with another Claude account</button><button type="button" data-handoff="Claude Code"><img src="assets/claude-color.svg" alt="">Continue in Claude Code</button><button type="button" data-handoff="Codex"><img src="assets/codex-color.svg" alt="">Continue in Codex</button><button type="button" data-handoff="another desktop agent">Other agent</button></div></div></section>
   </main>
   <dialog id="account-dialog" aria-labelledby="account-dialog-title">
@@ -39,6 +39,6 @@
   </dialog>
   <script src="node_modules/marked/lib/marked.umd.js"></script>
   <script src="node_modules/dompurify/dist/purify.min.js"></script>
-  <script src="app.js?v=desktop-detect-1"></script>
+  <script src="app.js?v=account-sidebar-1"></script>
 </body>
 </html>

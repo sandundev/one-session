@@ -113,7 +113,7 @@ def copy_chat(root, session, account, org, apply=False):
     target = root / account / org
     if not target.is_dir() or (root / account).is_symlink() or target.is_symlink():
         raise ValueError('Target account and organization folder does not exist or is a link')
-    for path in target.glob("local_*.json"):
+    for path in (root / account).glob("*/local_*.json"):
         try:
             existing = json.loads(path.read_text(encoding="utf-8"))
             if not isinstance(existing, dict):
@@ -121,11 +121,11 @@ def copy_chat(root, session, account, org, apply=False):
         except (OSError, ValueError):
             raise ValueError("A target index could not be read; refusing to copy")
     all_entries = list(indexes(root))
-    sources = [(p, d) for p, d in all_entries if d['cliSessionId'] == session and p.parent != target]
+    if any(d['cliSessionId'] == session for p, d in all_entries if p.parent.parent.name == account):
+        raise ValueError('This conversation is already listed in this account')
+    sources = [(p, d) for p, d in all_entries if d['cliSessionId'] == session]
     if not sources:
         raise ValueError('No source chat index found for that session')
-    if any(d['cliSessionId'] == session for p, d in all_entries if p.parent == target):
-        raise ValueError('This conversation is already listed in the target account')
     source, data = max(sources, key=lambda item: item[0].stat().st_mtime)
     alias = source.stem.removeprefix('local_')
     deleted = {p.name.removeprefix('deleted_') for p in root.glob('*/*/deleted_*') if p.is_file()}
@@ -137,8 +137,6 @@ def copy_chat(root, session, account, org, apply=False):
     result = {'title': data.get('title') or '(untitled)', 'session': session, 'sourceAccount': source.parent.parent.name, 'sourceOrganization': source.parent.name, 'targetAccount': account, 'targetOrganization': org, 'indexFile': source.name, 'applied': False}
     if not apply:
         return result
-    if desktop_running():
-        raise RuntimeError('Quit Claude Desktop completely before copying an index; then try again')
     backup = Path(os.environ.get('ONESESSION_DATA_DIR', Path(__file__).resolve().parent)) / 'desktop-backups' / (datetime.now().strftime('%Y%m%d-%H%M%S') + '-' + uuid.uuid4().hex[:8])
     backup.mkdir(parents=True, mode=0o700)
     shutil.copyfile(source, backup / source.name)

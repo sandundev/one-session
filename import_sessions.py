@@ -75,9 +75,9 @@ def normalize(path: Path) -> dict[str, Any] | None:
         agent_id = agent_id or record.get("agentId", "") or ""
         is_sidechain = is_sidechain or bool(record.get("isSidechain"))
         if record.get("type") in {"custom-title", "summary"}:
-            title = record.get("customTitle") or record.get("summary") or record.get("title")
-            if isinstance(title, str) and title.strip():
-                title = title.strip()
+            candidate = record.get("customTitle") or record.get("summary") or record.get("title")
+            if isinstance(candidate, str) and candidate.strip():
+                title = candidate.strip()
         if record.get("type") == "ai-title" and not title:
             title = record.get("aiTitle") or record.get("title") or ""
         role = record.get("type")
@@ -231,26 +231,23 @@ def main(argv=None) -> None:
             child["parentId"] = parent["id"]
             parent["children"].append(child)
             next(doc for doc in search_docs if doc["id"] == child["id"])["parentId"] = parent["id"]
-    # Claude Code can show related sessions in the sidebar without storing them
-    # as transcript sidechains. Preserve the relationship visible in its UI.
-    cnn = next((item for item in index if item["title"] == "CNN website in Chrome"), None)
-    if cnn:
-        child_titles = {
-            "Stop AI tools pausing before Bridle's Save",
-            "Plan an interactive demo video feature",
-            "Fix two failing AI connector unit tests on main",
-            "Plan: 'Target area' rename and organisation policies",
-            "Check org owners can't change seats/plan via RLS",
-            "Hide Quick Notes button and REC pill during recording",
-            "Session replay: cap idle gaps at 2s, 4x over 20s",
-            "Encrypted private share for Bridle share links",
-        }
-        children = [item for item in index if item["title"] in child_titles]
-        for child in children:
-            index.remove(child)
-            child["parentId"] = cnn["id"]
-            cnn["children"].append(child)
-            next(doc for doc in search_docs if doc["id"] == child["id"])["parentId"] = cnn["id"]
+    # Group related conversations using the local configuration when present.
+    try:
+        groups = json.loads((Path(__file__).parent / "session_groups.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        groups = {}
+    if isinstance(groups, dict):
+        for parent_title, child_titles in groups.items():
+            if not isinstance(child_titles, list):
+                continue
+            parent = next((item for item in index if item["title"] == parent_title), None)
+            if not parent:
+                continue
+            for child in [item for item in index if item is not parent and item["title"] in child_titles]:
+                index.remove(child)
+                child["parentId"] = parent["id"]
+                parent["children"].append(child)
+                next(doc for doc in search_docs if doc["id"] == child["id"])["parentId"] = parent["id"]
     (args.output / "index.json").write_text(json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8")
     (args.output / "search.json").write_text(json.dumps(search_docs, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     archive_hash.update(json.dumps(index, ensure_ascii=False, sort_keys=True).encode("utf-8"))
