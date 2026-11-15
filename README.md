@@ -10,7 +10,7 @@ Browse your local Claude Code conversations and prepare a handoff to Claude Code
 
 ## Download
 
-[Download for macOS (Apple Silicon)](https://github.com/sandundev/one-session/releases/download/v0.2.0-preview/One-Session-Apple-Silicon.dmg) — preview build for Apple Silicon. It is not notarized by Apple.
+[Download for macOS (Apple Silicon)](https://github.com/sandundev/one-session/releases/download/v0.3.0-preview/One-Session-Apple-Silicon.dmg) — preview build for Apple Silicon. It is not notarized by Apple.
 
 ## Get started
 

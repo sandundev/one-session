@@ -11,6 +11,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     private var port = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let mainMenu = NSMenu()
+        let appMenuItem = NSMenuItem()
+        mainMenu.addItem(appMenuItem)
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "Quit One Session", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenuItem.submenu = appMenu
+        NSApp.mainMenu = mainMenu
         let socketFD = socket(AF_INET, SOCK_STREAM, 0)
         var address = sockaddr_in()
         address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
@@ -89,6 +96,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url, let scheme = url.scheme?.lowercased() else { decisionHandler(.cancel); return }
+        if action.targetFrame?.isMainFrame == false && scheme == "https" && (url.host == "www.buymeacoffee.com" || url.host == "buymeacoffee.com") {
+            decisionHandler(.allow)
+            return
+        }
         if scheme == "onesession-retry" {
             if !services.contains(where: { $0.isRunning }) { launch(["\(archive)/server/onesession-server", "--port", "\(port)"]) }
             waitForArchive()

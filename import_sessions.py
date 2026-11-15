@@ -208,6 +208,7 @@ def main(argv=None) -> None:
         source_id = session["id"]
         relative_path = source.relative_to(args.source).as_posix()
         path_key = hashlib.sha256(relative_path.encode("utf-8")).hexdigest()[:10]
+        session["sourcePath"] = str(source.resolve())
         session["sourceSessionId"] = source_id
         session["desktopAccounts"] = desktop.get(source_id, [])
         session["id"] = f"{source_id}-{path_key}"

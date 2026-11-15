@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#eef3f2" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0b1213" media="(prefers-color-scheme: dark)">
   <title>One Session</title>
-  <link rel="stylesheet" href="styles.css?v=latest-3">
+  <link rel="stylesheet" href="styles.css?v=chat-found-1">
 </head>
 <body>
   <header class="topbar">
@@ -47,11 +47,14 @@
     </div>
     <section id="reader" class="reader hidden" aria-label="Conversation reader"><div class="chat-pane"><div id="chat-scroll" class="chat-scroll"><div id="conversation"></div></div><button id="scroll-bottom" class="scroll-bottom" type="button" aria-label="Scroll to latest message" title="Scroll to latest message">↓</button></div><div class="chat-composer"><div class="composer-row"><textarea id="chat-draft" aria-label="Message for the next agent" placeholder="Optional: tell the next assistant what to do next…" rows="2"></textarea><button type="button" id="continue-btn" class="continue-btn"><span class="continue-icons" aria-hidden="true"><img src="assets/claude-color.svg" alt=""><img src="assets/codex-color.svg" alt=""></span><span class="continue-text"><b>Continue this chat</b><small>in Claude, Codex or another tool</small></span><i aria-hidden="true">→</i></button></div><p>Your note is sent along with this chat when you continue it.</p></div></section>
   </main>
+  <dialog id="coffee-dialog" aria-labelledby="coffee-title">
+    <div class="coffee-dialog-content"><h2 id="coffee-title">Enjoying One Session?</h2><p>If it’s been helpful, you can support the project with a coffee.</p><div class="coffee-dialog-actions"><button id="coffee-dismiss" type="button">Not now</button><a href="https://buymeacoffee.com/sandun" target="_blank" rel="noopener noreferrer">☕ Buy me a coffee</a></div></div>
+  </dialog>
   <dialog id="account-dialog" aria-labelledby="account-dialog-title">
     <form id="account-form">
       <div class="account-dialog-heading"><div><p class="account-dialog-eyebrow">CLAUDE DESKTOP</p><h2 id="account-dialog-title">Last known account</h2></div><button type="button" id="account-close" aria-label="Close">×</button></div>
       <div class="account-dialog-current"><strong id="account-dialog-current">Checking…</strong><button type="button" id="account-rename" disabled>Rename</button></div>
-      <div id="account-edit" hidden><label class="account-label" for="account-label">Account name</label><input id="account-label" type="text" maxlength="80" required autocomplete="off"><label class="account-confirm"><input id="account-confirm" type="checkbox" required> I’ve confirmed this account in Claude Desktop.</label><div class="account-dialog-actions"><button type="button" id="account-cancel">Cancel</button><button type="submit" id="account-save" class="primary">Save name</button></div></div>
+      <button type="button" id="account-switch">Switch Claude account</button><div id="account-switch-info" hidden><p>1. Sign out of your current account in Claude Desktop.<br>2. Sign in to your other Claude account.<br>3. Return to One Session and click the refresh icon to update local chats and the last-known account.</p></div><div id="account-edit" hidden><label class="account-label" for="account-label">Account name</label><input id="account-label" type="text" maxlength="80" required autocomplete="off"><label class="account-confirm"><input id="account-confirm" type="checkbox" required> I’ve confirmed this account in Claude Desktop.</label><div class="account-dialog-actions"><button type="button" id="account-cancel">Cancel</button><button type="submit" id="account-save" class="primary">Save name</button></div></div>
       <p id="account-feedback" role="status" aria-live="polite"></p>
     </form>
   </dialog>
@@ -64,6 +67,6 @@
   </dialog>
   <script src="node_modules/marked/lib/marked.umd.js"></script>
   <script src="node_modules/dompurify/dist/purify.min.js"></script>
-  <script src="app.js?v=claude-search-hint-1"></script>
+  <script src="app.js?v=chat-found-1"></script>
 </body>
 </html>

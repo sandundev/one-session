@@ -22,6 +22,28 @@ def desktop_root():
     return Path.home() / '.config/Claude/claude-code-sessions'
 
 
+def open_desktop():
+    if sys.platform == 'darwin':
+        result = subprocess.run(['/usr/bin/open', '-b', 'com.anthropic.claudefordesktop'], capture_output=True, timeout=15)
+        if result.returncode == 0:
+            return
+    elif os.name == 'nt':
+        command = "$app = Get-StartApps | Where-Object { $_.Name -eq 'Claude' } | Select-Object -First 1; if ($app) { Start-Process explorer.exe -ArgumentList ('shell:AppsFolder\\' + $app.AppID); exit 0 }; exit 1"
+        result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', command], capture_output=True, timeout=15)
+        if result.returncode == 0:
+            return
+        local = os.environ.get('LOCALAPPDATA')
+        if local:
+            for relative in ('Programs/Claude/Claude.exe', 'AnthropicClaude/Claude.exe'):
+                executable = Path(local) / relative
+                if executable.is_file():
+                    os.startfile(str(executable))
+                    return
+    else:
+        raise RuntimeError('Opening Claude Desktop is supported on macOS and Windows.')
+    raise RuntimeError('Could not open Claude Desktop. Check that it is installed and try opening it from your applications.')
+
+
 def current_account_id():
     if sys.platform == 'darwin':
         config = Path.home() / 'Library/Application Support/Claude/config.json'
@@ -107,6 +129,12 @@ def desktop_running():
     raise RuntimeError('Automatic Claude shutdown detection is supported only on macOS and Windows')
 
 
+class AlreadyListed(ValueError):
+    def __init__(self, organizations):
+        super().__init__('This chat is already listed in the selected Claude account.')
+        self.organizations = organizations
+
+
 def copy_chat(root, session, account, org, apply=False):
     if not all(UUID.fullmatch(x) for x in (session, account, org)):
         raise ValueError('Session, account and organization must be UUIDs')
@@ -121,8 +149,9 @@ def copy_chat(root, session, account, org, apply=False):
         except (OSError, ValueError):
             raise ValueError("A target index could not be read; refusing to copy")
     all_entries = list(indexes(root))
-    if any(d['cliSessionId'] == session for p, d in all_entries if p.parent.parent.name == account):
-        raise ValueError('This conversation is already listed in this account')
+    existing_orgs = sorted({p.parent.name for p, d in all_entries if p.parent.parent.name == account and d['cliSessionId'] == session})
+    if existing_orgs:
+        raise AlreadyListed(existing_orgs)
     sources = [(p, d) for p, d in all_entries if d['cliSessionId'] == session]
     if not sources:
         raise ValueError('No source chat index found for that session')

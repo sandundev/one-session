@@ -39,6 +39,7 @@ async function rebuildArchive(){
   const draft=$('#chat-draft').value;state.searchIndex=null;state.searchHits=null;state.details.clear();state.rendered.clear();
   const loaded=await start();$('#chat-draft').value=draft;
   if(!loaded)throw Error('The archive was refreshed, but it could not be loaded yet. Please try again.');
+  await refreshCurrentAccount();
   state.lastRefresh=Date.now();
   })();
   try{return await state.refreshPromise}finally{state.refreshPromise=null}
@@ -71,7 +72,7 @@ async function saveWorkspaceName(t,label){
   t.workspaceLabel=result.label;return result.label;
 }
 // One workspace card, used in the sidebar and in the share dialog. The pencil names it in place.
-function workspaceCard(t,{selected=false,badge='',onSelect,onRename}){
+function workspaceCard(t,{selected=false,badge='',recent=false,containsChat=false,onSelect,onRename}){
   const card=document.createElement('div');card.className='ws-card'+(selected?' selected-ws':'');
   const main=document.createElement('button');main.type='button';main.className='ws-main';main.setAttribute('aria-pressed',String(selected));
   const edit=document.createElement('button');edit.type='button';edit.className='ws-edit';edit.textContent='✎';
@@ -83,7 +84,7 @@ function workspaceCard(t,{selected=false,badge='',onSelect,onRename}){
   const render=()=>{
     main.title='Workspace ID …'+t.organization.slice(-6);
     const count=t.chatCount??archived;
-    main.innerHTML=`<span class="ws-name${t.workspaceLabel?'':' ws-unnamed'}">${esc(t.workspaceLabel||'Unnamed workspace')}</span><span class="ws-stats">${count} chat${count===1?'':'s'}${archived!==count?` · ${archived} saved here`:''}${t.latestChatAt?' · latest '+esc(formatDate(t.latestChatAt)):''}</span>${t.recentChatTitles?.length?`<span class="ws-titles">Includes: ${esc(t.recentChatTitles.join(', '))}</span>`:''}${badge?`<span class="ws-badge">${esc(badge)}</span>`:''}`;
+    main.innerHTML=`<span class="ws-name${t.workspaceLabel?'':' ws-unnamed'}">${esc(t.workspaceLabel||'Unnamed workspace')}</span><span class="ws-stats"><span class="ws-count-badge">${count} local chat${count===1?'':'s'}</span>${archived!==count?` <span class="ws-saved-badge">${archived} saved here</span>`:''}${t.latestChatAt?` <span class="ws-date-badge">Last recorded ${esc(formatDate(t.latestChatAt))}</span>`:''}${recent?' <span class="ws-recent-badge">Most recent activity</span>':''}</span>${t.recentChatTitles?.length?`<span class="ws-titles">Includes: ${esc(t.recentChatTitles.join(', '))}</span>`:''}${containsChat?'<span class="ws-found-badge">✓ Chat found in this workspace</span>':''}${badge?`<span class="ws-badge">${esc(badge)}</span>`:''}`;
     edit.title='Rename this workspace';edit.setAttribute('aria-label','Rename workspace '+wsName(t));
     nudge.hidden=!!t.workspaceLabel;edit.hidden=!t.workspaceLabel;form.querySelector('[data-reset]').hidden=!t.workspaceLabel;
   };
@@ -187,27 +188,20 @@ function desktopAvailability(session){
   if(!accounts.length)return 'No matching Claude Desktop chat index was found. This does not prove the chat is unavailable.';
   return `Listed in Claude Desktop for ${accounts.length} account and organization ${accounts.length===1?'entry':'entries'}. Account names are confirmed in the sharing dialog.`;
 }
-function addClaudeSearchHint(body,session,switchAccount){
-  body.querySelector('.claude-search-hint')?.remove();
-  const hint=document.createElement('div');hint.className='claude-search-hint';body.append(hint);
-  const message=[...(session.messages||[])].reverse().find(m=>m.role==='user'&&typeof m.text==='string'&&m.text.trim());
-  const steps=document.createElement('p');
-  steps.textContent=switchAccount?'In Claude Desktop, sign out and sign in to the destination account. Then search in Claude Code for this text from your last message:':'In Claude Code, search for this text from your last message:';
-  if(message){
-    hint.append(steps);
-    const chars=Array.from(message.text.trim());
-    const snippet=chars.slice(0,Math.min(150,Math.ceil(chars.length/2))).join('').trim();
-    const field=document.createElement('textarea');field.readOnly=true;field.value=snippet;field.setAttribute('aria-label','Text to search for in Claude Code');hint.append(field);
-    const copy=handoffButton('Copy search text',async()=>{try{await navigator.clipboard.writeText(snippet);copy.textContent='Copied'}catch{field.focus();field.select();copy.textContent='Select and copy the text'}});hint.append(copy);
-    const note=document.createElement('p');note.textContent='If search does not find it, look for the chat by title in the selected account and workspace.';hint.append(note);
-  }else{
-    steps.textContent=(switchAccount?'Sign in to the destination account in Claude Desktop. ':'')+'Look for this conversation by title in Claude Code.';hint.append(steps);
-  }
+function addCoffeePrompt(body){
+  const prompt=document.createElement('div');prompt.className='coffee-prompt';
+  const text=document.createElement('p');text.textContent='Enjoying One Session?';
+  const button=handoffButton('☕ Buy me a coffee',()=>{
+    if(prompt.querySelector('iframe'))return;
+    const frame=document.createElement('iframe');frame.title='Buy me a coffee';frame.loading='lazy';frame.referrerPolicy='no-referrer';frame.sandbox='allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-same-origin';frame.src='https://www.buymeacoffee.com/widget/page/sandun';prompt.append(frame);
+  });
+  const link=document.createElement('a');link.href='https://buymeacoffee.com/sandun';link.target='_blank';link.rel='noopener noreferrer';link.textContent='Open support page';
+  prompt.append(text,button,link);body.append(prompt);
 }
 function handoffButton(label, action, primary=false){const button=document.createElement('button');button.type='button';button.textContent=label;button.onclick=action;if(primary)button.className='primary';return button}
-function handoffDialog(id,target,session,fresh){
+function handoffDialog(id,target,session,fresh,back){
   const dialog=$('#handoff-dialog'),body=$('#handoff-body'),actions=$('#handoff-actions');
-  const reset=(message,tone)=>{body.replaceChildren();actions.replaceChildren();const p=document.createElement('p');p.textContent=message;if(tone)p.className=tone;body.append(p)};
+  const reset=(message,tone)=>{body.replaceChildren();actions.replaceChildren();const p=document.createElement('p');p.textContent=message;if(tone)p.className=tone;body.append(p);if(back)actions.append(handoffButton('Back',back))};
   const close=()=>dialog.close();
   async function prepare(){
     reset('Preparing a private local handoff…');
@@ -215,8 +209,9 @@ function handoffDialog(id,target,session,fresh){
       const response=await fetch('/handoff',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sessionId:id})});
       const result=await response.json();if(!response.ok)throw Error(result.error||'Handoff failed');
       const title=`${session.title || 'Untitled session'} (one-session)`;
-      const prompt=`Please continue my earlier conversation. If you can name this new chat, call it ${JSON.stringify(title)}; otherwise ask me to rename it. Read ${result.path}/README.md and recent.md first. ${$('#chat-draft').value.trim()?`My next request: ${$('#chat-draft').value.trim()}\n\n`:'Ask what I want to do next. '}Inspect the project before acting. Use targeted searches and short excerpts from transcript.json only as needed to conserve tokens.`;
+      const prompt=`Please continue my earlier conversation. If you can name this new chat, call it ${JSON.stringify(title)}; otherwise ask me to rename it. Read ${JSON.stringify(result.path + "/README.md")} and ${JSON.stringify(result.path + "/recent.md")} first. ${$('#chat-draft').value.trim()?`My next request: ${$('#chat-draft').value.trim()}\n\n`:'Ask what I want to do next. '}Inspect the project before acting. Use transcript.json for the saved conversation and the original JSONL path in README.md for original records when needed; search both in small excerpts to conserve tokens.`;
       reset(`✓ Handoff ready in ${result.path}. Open ${target} with this prompt, or copy it:`,'ok');
+      if(target==='Claude Code')addCoffeePrompt(body);
       const box=document.createElement('textarea');box.readOnly=true;box.value=prompt;box.setAttribute('aria-label','Handoff prompt');body.append(box);
       const feedback=document.createElement('p');feedback.setAttribute('role','status');body.append(feedback);
       if(target==='Claude Code'||target==='Codex'){const link=document.createElement('a');link.href=(target==='Codex'?'codex://new?prompt=':'claude://code/new?q=')+encodeURIComponent(prompt);link.textContent=`Open ${target}`;link.className='primary';actions.append(link)}
@@ -229,16 +224,16 @@ function handoffDialog(id,target,session,fresh){
   }else{reset(`Prepare this conversation for ${target}?`);actions.append(handoffButton('Prepare handoff',prepare,true),handoffButton('Cancel',close))}
   if(!dialog.open)dialog.showModal();
 }
-async function shareClaude(id,session,preferred){
+async function shareClaude(id,session,preferred,back){
   const dialog=$('#handoff-dialog'),body=$('#handoff-body'),actions=$('#handoff-actions');
-  const reset=(message,tone)=>{body.replaceChildren();actions.replaceChildren();const p=document.createElement('p');p.textContent=message;if(tone)p.className=tone;body.append(p)};
+  const reset=(message,tone,previous=back)=>{body.replaceChildren();actions.replaceChildren();const p=document.createElement('p');p.textContent=message;if(tone)p.className=tone;body.append(p);if(previous)actions.append(handoffButton('Back',previous))};
   const close=()=>dialog.close();
-  const call=async(path,data)=>{const r=await fetch(`/${path}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const result=await r.json();if(!r.ok)throw Error(result.error||'Request failed');return result};
+  const call=async(path,data)=>{const r=await fetch(`/${path}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const result=await r.json();if(!r.ok){const error=Error(result.error||'Request failed');error.code=result.code;error.workspaces=result.workspaces;throw error}return result};
   const failure=error=>{reset(error.message,'err');actions.append(handoffButton('Close',close))};
   reset('Loading Claude Desktop account folders…');if(!dialog.open)dialog.showModal();
   try{
-    const sourceAccounts=[...new Set((session.desktopAccounts||[]).map(a=>a.account))],sourceWorkspaces=new Set((session.desktopAccounts||[]).map(a=>a.organization));
-    const load=()=>call('desktop-targets',{sourceAccounts});
+    const sourceAccounts=[...new Set((session.desktopAccounts||[]).map(a=>a.account))];
+    const load=()=>call('desktop-targets',{sourceAccounts,sessionId:id});
     const identify=async info=>{
       if(!info.canIdentifyCurrent){reset('Open Claude Desktop and sign in to name your account.');actions.append(handoffButton('Try again',async()=>{try{await show(await load())}catch(e){failure(e)}}),handoffButton('Close',close));return}
       reset('Name this currently logged-in account.');
@@ -254,7 +249,7 @@ async function shareClaude(id,session,preferred){
         if(info.currentAccountIsSource&&info.canIdentifyCurrent)actions.append(handoffButton('Identify this account',()=>identify(info),true));
         actions.append(handoffButton('Cancel',close));return;
       }
-      const sourceSet=new Set(sourceAccounts),destinations=info.targets;
+      const sourceSet=new Set(info.listedAccounts||sourceAccounts),destinations=info.targets;
       if(!destinations.length){reset(`✓ ${info.currentAccountLabel} identified. To add another account, sign out of Claude Desktop and sign in to the other account. Then return here to name it.`);actions.append(handoffButton('Try again',async()=>{try{await show(await load())}catch(e){failure(e)}}),handoffButton('Close',close));return}
       const sourceName=info.sourceAccountLabels.join(', '),accounts=[...new Map(destinations.map(t=>[t.account,t.accountLabel])).entries()];
       reset(`This chat is listed under ${sourceName}. Choose an account to continue.`);
@@ -269,18 +264,29 @@ async function shareClaude(id,session,preferred){
         if(!select.value)return;
         const choices=destinations.filter(t=>t.account===select.value).sort((a,b)=>(b.folderUpdatedAt||'').localeCompare(a.folderUpdatedAt||''));
         if(choices.length===1){preview(choices[0]);return}
-        choices.forEach(t=>workspace.append(workspaceCard(t,{badge:sourceWorkspaces.has(t.organization)?'Same ID as the source chat':'',onSelect:()=>preview(t)})));
-        workspace.hidden=false;feedback.textContent='Pick a workspace folder. These are Claude Desktop Code session folders; counts and recent titles are clues and do not confirm which one is active. Give a workspace a name to remember it.';
+        const latest=Math.max(0,...choices.map(t=>Date.parse(t.latestChatAt)||0));
+        choices.sort((a,b)=>(Date.parse(b.latestChatAt)||0)-(Date.parse(a.latestChatAt)||0));
+        choices.forEach(t=>workspace.append(workspaceCard(t,{recent:latest>0&&Date.parse(t.latestChatAt)===latest,containsChat:!!t.containsChat,onSelect:()=>preview(t)})));
+        workspace.hidden=false;feedback.textContent=`Found ${choices.length} Claude Code workspace folders under ${accounts.find(([id])=>id===select.value)?.[1]||'this account'}. Select where to copy this chat. Recent activity is a clue, not confirmation of the active workspace.`;
       };
       const preview=async target=>{
         const request={sessionId:id,account:target.account,organization:target.organization};
         feedback.textContent='Loading preview…';
         try{
           const result=await call('desktop-preview',request);
-          reset(`Share “${result.title}” with ${target.accountLabel} (workspace …${target.organization.slice(-6)})?`);
-          const share=handoffButton('Share',async()=>{share.disabled=true;try{await call('desktop-copy',request);reset(`Shared with ${target.accountLabel}. If you don’t see the chat, restart Claude Desktop and check the selected workspace.`);body.firstElementChild.classList.add('share-success');body.firstElementChild.setAttribute('role','status');addClaudeSearchHint(body,session,info.currentAccount!==target.account);actions.append(handoffButton('Done',close,true))}catch(e){failure(e)}},true);actions.append(share);
+          reset(`Share “${result.title}” with ${target.accountLabel} (workspace …${target.organization.slice(-6)})?`,undefined,()=>show(info));
+          const share=handoffButton('Share',async()=>{share.disabled=true;try{await call('desktop-copy',request);reset(`Shared with ${target.accountLabel}. If you don’t see the chat, restart Claude Desktop and check the selected workspace.`);body.firstElementChild.classList.add('share-success');body.firstElementChild.setAttribute('role','status');addCoffeePrompt(body);actions.append(handoffButton('Done',close,true))}catch(e){failure(e)}},true);actions.append(share);
           actions.append(handoffButton('Cancel',close));
-        }catch(e){feedback.textContent=e.message;if(e.message.includes('already listed in this account'))addClaudeSearchHint(body,session,info.currentAccount!==target.account)}
+        }catch(e){
+          if(e.code!=='already_listed'){feedback.textContent=e.message;return}
+          const same=e.workspaces?.includes(target.organization);
+          const names=(e.workspaces||[]).map(org=>{const t=destinations.find(w=>w.account===target.account&&w.organization===org);return t?.workspaceLabel||`workspace …${org.slice(-6)}`}).join(', ');
+          reset(same?'This chat is already listed in the selected Claude account and workspace.':`This chat is already listed in ${target.accountLabel}, in ${names||'another workspace'}.`, 'ok',()=>show(info));
+          const hint=document.createElement('p');hint.textContent=`In Claude Code, look for the chat title: “${session.title||'Untitled session'}”. Make sure you are using ${target.accountLabel} and the workspace where it is listed.`;body.append(hint);
+          const status=document.createElement('p');status.setAttribute('role','status');body.append(status);
+          const open=handoffButton(info.claudeRunning?'See it in Claude Code':'Open Claude Desktop',async()=>{open.disabled=true;try{await call('open-claude',{});status.textContent='Claude Desktop opened. Select Code and find the chat by title.'}catch(error){status.textContent=error.message}finally{open.disabled=false}},true);
+          const icon=document.createElement('img');icon.src='assets/claude-color.svg';icon.alt='';icon.width=20;icon.height=20;open.prepend(icon);actions.append(open,handoffButton('Done',close));
+        }
       };
       if(preferred&&accounts.some(([a])=>a===preferred)){select.value=preferred;select.onchange()}
     };
@@ -292,29 +298,43 @@ async function continueDialog(id,session){
   const dialog=$('#handoff-dialog'),body=$('#handoff-body'),actions=$('#handoff-actions');
   const close=()=>dialog.close();
   const reset=(message,tone)=>{body.replaceChildren();actions.replaceChildren();const p=document.createElement('p');p.textContent=message;if(tone)p.className=tone;body.append(p)};
-  const sourceAccounts=[...new Set((session.desktopAccounts||[]).map(a=>a.account))];
-  reset('Checking which Claude account this chat belongs to…');actions.append(handoffButton('Cancel',close));
-  if(!dialog.open)dialog.showModal();
-  let info={};
-  try{const r=await fetch('/desktop-targets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sourceAccounts})});if(r.ok)info=await r.json()}catch{}
-  const signedIn=info.currentAccount||'',mine=!!signedIn&&sourceAccounts.includes(signedIn);
-  const me=info.currentAccountLabel||'your signed-in account',where=(info.sourceAccountLabels||[]).join(', ')||'another Claude account';
-  if(mine)reset(`✓ This chat is already in ${me}, so you can pick it up where it left off.`,'ok');
-  else if(signedIn&&sourceAccounts.length)reset(`This chat is listed under ${where}, not ${me}. Add it to ${me} to continue it there.`);
-  else if(signedIn)reset('No matching Claude Desktop entry was found for this chat, so it can only be continued with a fresh handoff.');
-  else reset('Open Claude Desktop and sign in so One Session can check which account this chat belongs to. You can still continue with a handoff below.');
   const choice=(icon,title,desc,action,primary)=>{const b=document.createElement('button');b.type='button';b.className='choice'+(primary?' primary-choice':'');b.innerHTML=`${icon?`<img src="${icon}" alt="">`:'<span class="choice-plus" aria-hidden="true">+</span>'}<span class="choice-text"><b>${esc(title)}</b><small>${esc(desc)}</small></span><i aria-hidden="true">→</i>`;b.onclick=action;return b};
-  const list=document.createElement('div');list.className='choices';
   const claude='assets/claude-color.svg';
-  const canShare=!!signedIn&&sourceAccounts.length>0;
-  if(mine)list.append(choice(claude,'Continue the original chat','Open Claude Code and pick this chat in the sidebar',()=>{reset(`Open Claude Code and select “${session.title||'this chat'}” in the sidebar of ${me}.`);addClaudeSearchHint(body,session,false);actions.append(handoffButton('Done',close,true))},true));
-  else if(canShare)list.append(choice(claude,`Add to ${me}`,'Copy this chat into your signed-in account, then continue it in Claude Code',()=>shareClaude(id,session,signedIn),true));
-  list.append(choice(claude,'Start a new Claude Code chat','Prepares a handoff and a ready-to-paste prompt',()=>handoffDialog(id,'Claude Code',session,true),!mine&&!canShare));
-  list.append(choice('assets/codex-color.svg','Continue in Codex','Opens Codex with a ready-made prompt',()=>handoffDialog(id,'Codex',session)));
-  list.append(choice('','Another agent','Copy a prompt into any other tool',()=>handoffDialog(id,'another desktop agent',session)));
-  if(mine)list.append(choice(claude,'Share with another Claude account','Copy this chat into a different account',()=>shareClaude(id,session)));
-  body.append(list);
+  async function showClaude(){
+    const sourceAccounts=[...new Set((session.desktopAccounts||[]).map(a=>a.account))];
+    reset('Checking Claude account…');actions.append(handoffButton('Cancel',close));
+    let info={};
+    try{const r=await fetch('/desktop-targets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sourceAccounts,sessionId:id})});if(r.ok)info=await r.json()}catch{}
+    if(!dialog.open)return;
+    const listedAccounts=info.listedAccounts||sourceAccounts,signedIn=info.currentAccount||'',mine=!!signedIn&&listedAccounts.includes(signedIn);
+    const me=info.currentAccountLabel||'your signed-in account',where=(info.sourceAccountLabels||[]).join(', ')||'another Claude account';
+    if(mine)reset(`✓ Found this chat in ${me}. You can continue it there.`,'ok');
+    else if(signedIn&&listedAccounts.length)reset(`This chat is listed under ${where}.`);
+    else if(signedIn)reset('No matching Claude Desktop entry was found for this chat.');
+    else reset('Open Claude Desktop and sign in to check your account.');
+    const list=document.createElement('div');list.className='choices';
+    const canShare=!!signedIn&&listedAccounts.length>0;
+    if(mine)list.append(choice(claude,'Continue the original chat','Find this chat in Claude Code',()=>{
+      reset(`Continue in ${me}`,'ok');
+      const hint=document.createElement('p');hint.textContent=`Open Claude Desktop, choose Code, and select “${session.title||'this chat'}” in the sidebar.`;body.append(hint);
+      const status=document.createElement('p');status.setAttribute('role','status');body.append(status);
+      const openApp=handoffButton('Open Claude Desktop',async()=>{openApp.disabled=true;try{const r=await fetch('/open-claude',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const result=await r.json();if(!r.ok)throw Error(result.error||'Could not open Claude Desktop.');status.textContent='Opening Claude Desktop…'}catch(e){status.textContent=e.message||'Could not open Claude Desktop.'}finally{openApp.disabled=false}},true);
+      const icon=document.createElement('img');icon.src='assets/claude-color.svg';icon.alt='';icon.width=20;icon.height=20;openApp.prepend(icon);addCoffeePrompt(body);actions.append(handoffButton('Back',showClaude),openApp,handoffButton('Done',close));
+    },true));
+    else if(canShare)list.append(choice(claude,`Add to ${me}`,'Copy the chat entry to your signed-in account',()=>shareClaude(id,session,signedIn,showClaude),true));
+    if(mine)list.append(choice(claude,'Share with another Claude account','Copy the chat entry to a different account',()=>shareClaude(id,session,undefined,showClaude)));
+    list.append(choice(claude,'Start a new Claude Code chat','Create a handoff and start a new chat',()=>handoffDialog(id,'Claude Code',session,true,showClaude),!mine&&!canShare));
+    body.append(list);actions.append(handoffButton('Back',showChoices),handoffButton('Cancel',close));
+  }
+  function showChoices(){
+    reset('Where would you like to continue?');
+    const list=document.createElement('div');list.className='choices';
+    list.append(choice(claude,'Continue in Claude','Continue or share this conversation',showClaude,true),choice('assets/codex-color.svg','Continue in Codex','Start a new chat with a handoff',()=>handoffDialog(id,'Codex',session,false,showChoices)),choice('','Another assistant','Copy a handoff prompt',()=>handoffDialog(id,'another desktop agent',session,false,showChoices)));
+    body.append(list);actions.append(handoffButton('Cancel',close));
+  }
+  showChoices();if(!dialog.open)dialog.showModal();
 }
+
 async function open(id){
   const run=++state.openRun;
   try{
@@ -350,7 +370,7 @@ async function refreshCurrentAccount(){
 const accountDialog=document.getElementById('account-dialog'), accountForm=document.getElementById('account-form');
 const accountInput=document.getElementById('account-label'), accountFeedback=document.getElementById('account-feedback');
 document.getElementById('current-account').addEventListener('click',async()=>{
-  accountForm.reset(); accountFeedback.textContent=''; document.getElementById('account-edit').hidden=true;
+  accountForm.reset(); accountFeedback.textContent=''; document.getElementById('account-edit').hidden=true; document.getElementById('account-switch-info').hidden=true;
   document.getElementById('account-dialog-current').hidden=false; document.getElementById('account-rename').hidden=false; document.getElementById('account-rename').disabled=true;
   document.getElementById('account-dialog-current').textContent='Checking…';
   document.getElementById('account-save').disabled=true;
@@ -366,6 +386,7 @@ document.getElementById('current-account').addEventListener('click',async()=>{
   }catch(error){document.getElementById('account-dialog-current').textContent='Unavailable';accountFeedback.textContent=error.message}
 });
 document.getElementById('account-close').onclick=()=>accountDialog.close();
+document.getElementById('account-switch').onclick=()=>{document.getElementById('account-edit').hidden=true;document.getElementById('account-switch-info').hidden=false};
 document.getElementById('account-rename').onclick=()=>{document.getElementById('account-save').disabled=false;document.getElementById('account-dialog-current').hidden=true;document.getElementById('account-rename').hidden=true;document.getElementById('account-edit').hidden=false;accountInput.focus()};
 document.getElementById('account-cancel').onclick=()=>accountDialog.close();
 accountForm.addEventListener('submit',async event=>{
@@ -389,3 +410,7 @@ $('#sidebar').addEventListener('click',e=>{if(e.target.closest('[data-open],[dat
 
 // Clicking the dimmed area outside a dialog closes it (only when the press also started there, so text selection can't close it).
 document.querySelectorAll('dialog').forEach(d=>{let down=false;d.addEventListener('mousedown',e=>{down=e.target===d});d.addEventListener('click',e=>{if(down&&e.target===d)d.close();down=false})});
+
+const coffeeDialog=$('#coffee-dialog');
+$('#coffee-dismiss').addEventListener('click',()=>coffeeDialog.close());
+setInterval(()=>{if(!document.querySelector('dialog[open]'))coffeeDialog.showModal()},600000);
