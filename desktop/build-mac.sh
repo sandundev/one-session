@@ -1,20 +1,18 @@
 #!/bin/sh
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-app="$root/desktop/One Session.app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-printf '%s' "$root" > "$app/Contents/Resources/archive-path.txt"
+build=$(mktemp -d "${TMPDIR:-/tmp}/one-session-build.XXXXXX")
+trap 'rm -rf "$build"' EXIT
+python=${PYTHON:-python3}
+"$python" -m PyInstaller --noconfirm --clean --onedir --name onesession-server --distpath "$build/dist" --workpath "$build/work" --specpath "$build" --add-data "$root/index.html:." --add-data "$root/app.js:." --add-data "$root/styles.css:." --add-data "$root/assets:assets" --add-data "$root/node_modules/marked/lib/marked.umd.js:node_modules/marked/lib" --add-data "$root/node_modules/dompurify/dist/purify.min.js:node_modules/dompurify/dist" "$root/serve.py"
+app="$build/stage/One Session.app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$root/dist"
+ditto "$build/dist/onesession-server" "$app/Contents/Resources/server"
+cp "$root/desktop/AppIcon.icns" "$app/Contents/Resources/AppIcon.icns"
 cat > "$app/Contents/Info.plist" <<'PLIST'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>CFBundleExecutable</key><string>OneSession</string>
-<key>CFBundleIdentifier</key><string>local.onesession.preview</string>
-<key>CFBundleName</key><string>One Session</string>
-<key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>1</string>
-<key>NSHighResolutionCapable</key><true/>
-</dict></plist>
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleExecutable</key><string>OneSession</string><key>CFBundleIdentifier</key><string>local.onesession.app</string><key>CFBundleName</key><string>One Session</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleVersion</key><string>1</string><key>CFBundleShortVersionString</key><string>0.1</string><key>NSHighResolutionCapable</key><true/><key>CFBundleIconFile</key><string>AppIcon</string></dict></plist>
 PLIST
-swiftc -target "$(uname -m)-apple-macosx13.0" "$root/desktop/ArchiveApp.swift" -o "$app/Contents/MacOS/OneSession" -framework Cocoa -framework WebKit
-printf 'Built %s\n' "$app"
+swiftc -target arm64-apple-macosx13.0 "$root/desktop/ArchiveApp.swift" -o "$app/Contents/MacOS/OneSession" -framework Cocoa -framework WebKit
+codesign --force --deep --sign - "$app"
+ln -s /Applications "$build/stage/Applications"
+hdiutil create -volname 'One Session' -srcfolder "$build/stage" -format UDZO "$root/dist/One-Session-Apple-Silicon-current.dmg"

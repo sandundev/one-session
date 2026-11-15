@@ -55,15 +55,18 @@ def save_workspace_label(account, organization, label):
     if not target.is_dir() or target.is_symlink() or target.parent.is_symlink():
         raise ValueError('Workspace folder not found')
     label = label.strip() if isinstance(label, str) else ''
-    if not label or len(label) > 80:
-        raise ValueError('Enter a workspace name (1–80 characters)')
+    if len(label) > 80:
+        raise ValueError('Workspace names can be up to 80 characters')
     path = desktop_copy.account_labels_path().with_name('claude-workspace-labels.json')
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     if path.is_symlink():
         raise ValueError('Workspace label file cannot be a symbolic link')
     with COPY_LOCK:
         labels = workspace_labels()
-        labels[account + ':' + organization] = label
+        if label:
+            labels[account + ':' + organization] = label
+        else:
+            labels.pop(account + ':' + organization, None)  # empty name resets to the default
         temp = path.with_name(path.name + '.' + uuid.uuid4().hex + '.tmp')
         fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         try:
@@ -140,14 +143,15 @@ class Handler(BaseHTTPRequestHandler):
                 source_accounts = request.get('sourceAccounts', [])
                 if not isinstance(source_accounts, list) or any(not isinstance(a, str) or not desktop_copy.UUID.fullmatch(a) for a in source_accounts):
                     raise ValueError('Invalid source account list')
-                targets = [workspace_target(account.name, labels[account.name], org)
-                           for account in sorted(root.glob('*')) if account.is_dir() and desktop_copy.UUID.fullmatch(account.name) and account.name in labels
-                           for org in sorted(account.iterdir()) if org.is_dir() and desktop_copy.UUID.fullmatch(org.name)]
+                everything = [workspace_target(account.name, labels.get(account.name, ''), org)
+                              for account in sorted(root.glob('*')) if account.is_dir() and desktop_copy.UUID.fullmatch(account.name)
+                              for org in sorted(account.iterdir()) if org.is_dir() and desktop_copy.UUID.fullmatch(org.name)]
                 workspace_names = workspace_labels()
-                for target in targets:
+                for target in everything:
                     name = workspace_names.get(target['account'] + ':' + target['organization'])
                     target['workspaceLabel'] = name if isinstance(name, str) else ''
-                self.reply(200, {'targets': targets, 'workspaceLabels': workspace_names, 'claudeRunning': desktop_copy.desktop_running(),
+                targets = [target for target in everything if target['account'] in labels]  # only named accounts can receive a share
+                self.reply(200, {'targets': targets, 'allWorkspaces': everything, 'currentAccount': desktop_copy.current_account_id(), 'workspaceLabels': workspace_names, 'claudeRunning': desktop_copy.desktop_running(),
                                  'currentAccountKnown': desktop_copy.current_account_id() in labels,
                                  'canIdentifyCurrent': bool(desktop_copy.current_account_id()) and desktop_copy.desktop_running(),
                                  'currentAccountIsSource': desktop_copy.current_account_id() in source_accounts and desktop_copy.current_account_id() not in labels,

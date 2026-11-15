@@ -1,12 +1,16 @@
 # One Session
 
+**Why pay for Claude Max or Ultra when you can use 2× Claude Pro?**
+
+Carry on across accounts with One Session. Plans differ in usage limits and features; see [Claude pricing](https://claude.com/pricing).
+
 Browse your local Claude Code conversations and prepare a handoff to Claude Code, Codex, or another coding agent. Free and local to your computer.
 
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-%E2%98%95%20Support%20the%20project-FFDD66?style=for-the-badge)](https://buymeacoffee.com/sandun)
 
 ## Download
 
-[Download for macOS (Apple Silicon)](https://github.com/sandundev/one-session/releases/download/v0.1.0-preview/One-Session-Apple-Silicon-v2.dmg) — preview build for Apple Silicon. It is not notarized by Apple.
+[Download for macOS (Apple Silicon)](https://github.com/sandundev/one-session/releases/download/v0.2.0-preview/One-Session-Apple-Silicon.dmg) — preview build for Apple Silicon. It is not notarized by Apple.
 
 ## Get started
 
