@@ -27,7 +27,7 @@ class Handler(handoff_server.Handler, SimpleHTTPRequestHandler):
 
     def do_GET(self):
         path = unquote(urlsplit(self.path).path)
-        allowed = {'/', '/index.html', '/styles.css', '/app.js',
+        allowed = {'/', '/index.html', '/styles.css', '/app.js', '/theme.js',
                    '/node_modules/marked/lib/marked.umd.js',
                    '/node_modules/dompurify/dist/purify.min.js'}
         if path not in allowed and not (path.startswith('/assets/') or path.startswith('/data/')):
@@ -47,7 +47,7 @@ class Handler(handoff_server.Handler, SimpleHTTPRequestHandler):
 
     def end_headers(self):
         self.send_header('X-Content-Type-Options', 'nosniff')
-        if urlsplit(self.path).path in ('/', '/index.html', '/app.js', '/styles.css'):
+        if urlsplit(self.path).path in ('/', '/index.html', '/app.js', '/styles.css', '/theme.js'):
             self.send_header('Cache-Control', 'no-cache')  # always revalidate so UI updates show after a refresh
         super().end_headers()
 

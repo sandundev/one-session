@@ -191,12 +191,8 @@ function desktopAvailability(session){
 function addCoffeePrompt(body){
   const prompt=document.createElement('div');prompt.className='coffee-prompt';
   const text=document.createElement('p');text.textContent='Enjoying One Session?';
-  const button=handoffButton('☕ Buy me a coffee',()=>{
-    if(prompt.querySelector('iframe'))return;
-    const frame=document.createElement('iframe');frame.title='Buy me a coffee';frame.loading='lazy';frame.referrerPolicy='no-referrer';frame.sandbox='allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-same-origin';frame.src='https://www.buymeacoffee.com/widget/page/sandun';prompt.append(frame);
-  });
-  const link=document.createElement('a');link.href='https://buymeacoffee.com/sandun';link.target='_blank';link.rel='noopener noreferrer';link.textContent='Open support page';
-  prompt.append(text,button,link);body.append(prompt);
+  const link=document.createElement('a');link.href='https://buymeacoffee.com/sandun';link.target='_blank';link.rel='noopener noreferrer';link.textContent='☕ Buy me a coffee';
+  prompt.append(text,link);body.append(prompt);
 }
 function handoffButton(label, action, primary=false){const button=document.createElement('button');button.type='button';button.textContent=label;button.onclick=action;if(primary)button.className='primary';return button}
 function handoffDialog(id,target,session,fresh,back){

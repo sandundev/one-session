@@ -16,3 +16,4 @@ __pycache__/
 
 /.idea/
 /session_groups.json
+.build-venv/

@@ -35,6 +35,18 @@ On Windows, run `py serve.py` after `npm install` if `python3` is unavailable.
 - Sharing a Claude Code chat between accounts is experimental. If a shared chat does not appear, restart Claude Desktop and check the selected workspace.
 - Your archive and handoffs stay on your computer. Cloud-only chats are not imported.
 
+## Themes
+
+Use the **Theme** button at the top right to pick a colour theme (Indigo, Orchid, Ocean, Sunset, Rose or Graphite) and a mode (Auto, Light or Dark). The choice is saved on your device. To add a theme, add three values (`--h`, `--a`, `--b`) in `styles.css` and one entry in `theme.js`.
+
+## Build the Mac installer
+
+```sh
+npm run build:mac
+```
+
+This runs `desktop/build-mac.sh`, which packages the app and writes `dist/One-Session-Apple-Silicon-current.dmg`. It needs Xcode's command line tools; PyInstaller is installed into a local `.build-venv` the first time.
+
 ## Uninstall on Mac
 
 Quit One Session and move it from Applications to the Trash. Your local archive remains in `~/Library/Application Support/One Session`; remove that folder separately if you also want to delete your saved data.

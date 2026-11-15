@@ -4,7 +4,14 @@ root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 build=$(mktemp -d "${TMPDIR:-/tmp}/one-session-build.XXXXXX")
 trap 'rm -rf "$build"' EXIT
 python=${PYTHON:-python3}
-"$python" -m PyInstaller --noconfirm --clean --onedir --name onesession-server --distpath "$build/dist" --workpath "$build/work" --specpath "$build" --add-data "$root/index.html:." --add-data "$root/app.js:." --add-data "$root/styles.css:." --add-data "$root/assets:assets" --add-data "$root/node_modules/marked/lib/marked.umd.js:node_modules/marked/lib" --add-data "$root/node_modules/dompurify/dist/purify.min.js:node_modules/dompurify/dist" "$root/serve.py"
+# PyInstaller is only needed to build, so keep it in a local venv instead of the system Python.
+if ! "$python" -m PyInstaller --version >/dev/null 2>&1; then
+  venv="$root/.build-venv"
+  [ -x "$venv/bin/python" ] || "$python" -m venv "$venv"
+  "$venv/bin/python" -m pip install --quiet pyinstaller
+  python="$venv/bin/python"
+fi
+"$python" -m PyInstaller --noconfirm --clean --onedir --name onesession-server --distpath "$build/dist" --workpath "$build/work" --specpath "$build" --add-data "$root/index.html:." --add-data "$root/app.js:." --add-data "$root/styles.css:." --add-data "$root/theme.js:." --add-data "$root/assets:assets" --add-data "$root/node_modules/marked/lib/marked.umd.js:node_modules/marked/lib" --add-data "$root/node_modules/dompurify/dist/purify.min.js:node_modules/dompurify/dist" "$root/serve.py"
 app="$build/stage/One Session.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$root/dist"
 ditto "$build/dist/onesession-server" "$app/Contents/Resources/server"
@@ -15,4 +22,4 @@ PLIST
 swiftc -target arm64-apple-macosx13.0 "$root/desktop/ArchiveApp.swift" -o "$app/Contents/MacOS/OneSession" -framework Cocoa -framework WebKit
 codesign --force --deep --sign - "$app"
 ln -s /Applications "$build/stage/Applications"
-hdiutil create -volname 'One Session' -srcfolder "$build/stage" -format UDZO "$root/dist/One-Session-Apple-Silicon-current.dmg"
+hdiutil create -ov -volname 'One Session' -srcfolder "$build/stage" -format UDZO "$root/dist/One-Session-Apple-Silicon-current.dmg"

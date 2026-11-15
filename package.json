@@ -5,6 +5,7 @@
   },
   "scripts": {
     "start": "python3 serve.py",
-    "import": "python3 import_sessions.py"
+    "import": "python3 import_sessions.py",
+    "build:mac": "sh desktop/build-mac.sh"
   }
 }

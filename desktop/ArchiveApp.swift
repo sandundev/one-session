@@ -96,10 +96,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url, let scheme = url.scheme?.lowercased() else { decisionHandler(.cancel); return }
-        if action.targetFrame?.isMainFrame == false && scheme == "https" && (url.host == "www.buymeacoffee.com" || url.host == "buymeacoffee.com") {
-            decisionHandler(.allow)
-            return
-        }
         if scheme == "onesession-retry" {
             if !services.contains(where: { $0.isRunning }) { launch(["\(archive)/server/onesession-server", "--port", "\(port)"]) }
             waitForArchive()
