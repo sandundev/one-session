@@ -44,7 +44,7 @@ def open_desktop():
     raise RuntimeError('Could not open Claude Desktop. Check that it is installed and try opening it from your applications.')
 
 
-def current_account_id():
+def _claude_config():
     if sys.platform == 'darwin':
         config = Path.home() / 'Library/Application Support/Claude/config.json'
     elif os.name == 'nt' and os.environ.get('APPDATA'):
@@ -52,13 +52,42 @@ def current_account_id():
     else:
         config = Path.home() / '.config/Claude/config.json'
     try:
-        account = json.loads(config.read_text(encoding='utf-8')).get('lastKnownAccountUuid')
-    except (OSError, ValueError, AttributeError):
-        return None
+        data = json.loads(config.read_text(encoding='utf-8'))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def current_account_id():
+    account = _claude_config().get('lastKnownAccountUuid')
     return account if isinstance(account, str) and UUID.fullmatch(account) else None
 
 
+def home_organizations(root, config=None):
+    """The workspace (Claude organization) each account really uses.
+    Claude Desktop keeps chats per account *and* organization. Switching accounts can leave a folder for the other
+    account's organization behind; Claude Desktop never shows chats from it. The real one is the organization Claude
+    Desktop last reported for the signed-in account, otherwise the folder holding most of that account's chats."""
+    config = _claude_config() if config is None else config
+    counts = {}
+    for account in (root.iterdir() if root.is_dir() else []):
+        if account.is_dir() and UUID.fullmatch(account.name):
+            counts[account.name] = {org.name: (len(list(org.glob('local_*.json'))), org.stat().st_mtime)
+                                    for org in account.iterdir() if org.is_dir() and UUID.fullmatch(org.name)}
+    homes = {}
+    seen = config.get('sshTransportFlagLastAnswer')
+    if isinstance(seen, dict) and seen.get('accountUuid') in counts and seen.get('orgUuid') in counts[seen['accountUuid']]:
+        homes[seen['accountUuid']] = seen['orgUuid']
+    for account, orgs in counts.items():
+        if account not in homes and orgs:
+            homes[account] = max(orgs, key=lambda org: orgs[org])
+    return homes
+
+
 def account_labels_path():
+    # A test copy can keep its own account and workspace names (see README) without touching the real ones.
+    if os.environ.get('ONESESSION_LABELS_DIR'):
+        return Path(os.environ['ONESESSION_LABELS_DIR']) / 'claude-account-labels.json'
     if sys.platform == 'darwin':
         return Path.home() / 'Library/Application Support/One Session/claude-account-labels.json'
     if os.name == 'nt' and os.environ.get('APPDATA'):

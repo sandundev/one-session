@@ -66,10 +66,10 @@ export function wireSheet() {
 export const button = (label, onclick, kind = '', extra = {}) => h('button', { type: 'button', class: 'btn ' + kind, onclick, ...extra }, label);
 
 /** A grouped, tappable row: icon, title, detail, chevron. */
-export function row({ img, glyph, title, detail, onclick, primary = false, trailing }) {
-  return h('button', { type: 'button', class: 'row' + (primary ? ' primary-row' : ''), onclick },
+export function row({ img, glyph, title, detail, onclick, primary = false, trailing, featured = '' }) {
+  return h('button', { type: 'button', class: 'row' + (primary ? ' primary-row' : '') + (featured ? ' featured-row' : ''), onclick },
     img ? h('img', { src: img, alt: '', width: 30, height: 30 }) : h('span', { class: 'row-glyph' }, glyph || icon('plus', 16)),
-    h('span', { class: 'row-text' }, h('b', null, title), detail ? h('small', null, detail) : null),
+    h('span', { class: 'row-text' }, h('b', null, title, featured ? h('span', { class: 'feature-badge' }, icon('star', 11), featured) : null), detail ? h('small', null, detail) : null),
     trailing || icon('chevronRight', 16));
 }
 

@@ -61,5 +61,21 @@ class Sync(unittest.TestCase):
         self.assertEqual((self.root / NEW_ACC / ORG_A / 'local_abc.json').read_text(), before)
 
 
+
+class Workspaces(unittest.TestCase):
+    def test_home_workspace_and_leftovers(self):
+        root = Path(tempfile.mkdtemp())
+        # Each account has its own workspace plus a stray folder for the other account's workspace.
+        for account, org, chats in ((NEW_ACC, ORG_A, 8), (NEW_ACC, ORG_B, 1), (OLD_ACC, ORG_B, 56), (OLD_ACC, ORG_A, 0)):
+            folder = root / account / org
+            folder.mkdir(parents=True)
+            for n in range(chats):
+                (folder / f'local_{n}.json').write_text('{}')
+        self.assertEqual(desktop_copy.home_organizations(root, config={}), {NEW_ACC: ORG_A, OLD_ACC: ORG_B})
+        # What Claude Desktop reports for the signed-in account wins over chat counts.
+        reported = {'sshTransportFlagLastAnswer': {'accountUuid': NEW_ACC, 'orgUuid': ORG_B}}
+        self.assertEqual(desktop_copy.home_organizations(root, config=reported)[NEW_ACC], ORG_B)
+
+
 if __name__ == '__main__':
     unittest.main()

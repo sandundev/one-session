@@ -290,7 +290,12 @@ class Handler(BaseHTTPRequestHandler):
                               for account in sorted(root.glob('*')) if account.is_dir() and desktop_copy.UUID.fullmatch(account.name)
                               for org in sorted(account.iterdir()) if org.is_dir() and desktop_copy.UUID.fullmatch(org.name)]
                 workspace_names = workspace_labels()
+                homes = desktop_copy.home_organizations(root)
+                owner = {org: account for account, org in homes.items()}
                 for target in everything:
+                    # 'home': the workspace Claude Desktop uses for this account; 'leftoverOf': whose workspace a stray folder really is.
+                    target['home'] = homes.get(target['account']) == target['organization']
+                    target['leftoverOf'] = owner.get(target['organization']) if not target['home'] and owner.get(target['organization']) != target['account'] else None
                     name = workspace_names.get(target['account'] + ':' + target['organization'])
                     target['workspaceLabel'] = name if isinstance(name, str) else ''
                     if selected is not None:

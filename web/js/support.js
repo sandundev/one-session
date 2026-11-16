@@ -37,7 +37,7 @@ export function showCoffeeCard({ force = false } = {}) {
     h('button', { type: 'button', class: 'icon-button coffee-side-close', 'aria-label': 'Dismiss', onclick: close }, icon('x', 15)),
     h('div', { class: 'coffee-side-cup', 'aria-hidden': 'true' }, '☕'),
     h('b', null, 'Enjoying One Session?'),
-    h('p', null, 'If it’s been helpful, you can support it with a coffee.'),
+    h('p', null, 'If it’s been helpful, you can support the project with a coffee so we can keep it up to date.'),
     h('div', { class: 'coffee-side-actions' },
       h('button', { type: 'button', class: 'btn', onclick: close }, 'Not now'),
       coffeeLink('Buy me a coffee', 'coffee-btn')));

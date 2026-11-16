@@ -1,6 +1,6 @@
 // The landing page: "pick up where you left off" for the latest chat, then every chat in scope as a card.
 import { h, icon, $, plural, shortDate, usedWhen } from './util.js';
-import { state, visibleSessions, scopeTitle, accountTitle, matches, latestSession, accountFilterLabel, showAllAccounts, detail, chatAccounts } from './data.js';
+import { state, visibleSessions, scopeTitle, accountTitle, initialOf, matches, latestSession, accountFilterLabel, showAllAccounts, detail, chatAccounts } from './data.js';
 
 export function renderList({ onOpen, onContinue, onRetry }) {
   const box = $('#list');
@@ -77,7 +77,7 @@ function card(s, latest, onOpen) {
 function accountLine({ account, at }, index, total) {
   const lead = total > 1 && index === 0 && at;
   return h('span', { class: 'acct' + (total > 1 && !lead ? ' older' : ''), title: at ? `Last used in ${accountTitle(account)} ${shortDate(at)}` : accountTitle(account) },
-    h('span', { class: 'avatar tiny' }, accountTitle(account).slice(0, 1).toUpperCase()),
+    h('span', { class: 'avatar tiny' }, initialOf(account)),
     h('span', { class: 'acct-name' }, accountTitle(account)),
     lead ? h('span', { class: 'acct-when' }, `last used ${usedWhen(at)}`) : total > 1 && at ? h('span', { class: 'acct-when' }, usedWhen(at)) : null);
 }

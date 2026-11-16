@@ -110,7 +110,15 @@ export async function refreshAccountStatus() {
 export const workspaceTitle = w => w.workspaceLabel || '';
 export const accountName = id => state.everything.find(w => w.account === id && w.accountLabel)?.accountLabel
   || state.targets.find(t => t.account === id)?.accountLabel || '';
-export const accountTitle = id => accountName(id) || 'Unnamed account';
+export const accountTitle = id => accountName(id) || unnamedTitle(id);
+/** Accounts without a name still need telling apart: the signed-in one, then "Other account", "Other account 2"… */
+function unnamedTitle(id) {
+  if (id && id === state.currentAccount) return 'Your signed-in account';
+  const others = [...new Set([...state.everything.map(w => w.account), ...state.all.flatMap(s => (s.desktopAccounts || []).map(a => a.account))])]
+    .filter(x => x !== state.currentAccount && !accountName(x)).sort();
+  return others.length > 1 ? `Other account ${others.indexOf(id) + 1}` : 'Other account';
+}
+export const initialOf = id => accountName(id) ? accountName(id).slice(0, 1).toUpperCase() : '?';
 export const archivedIn = (account, organization) => state.all.filter(s => (s.desktopAccounts || []).some(a => a.account === account && (!organization || a.organization === organization))).length;
 
 export async function nameWorkspace(workspace, label) {

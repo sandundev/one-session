@@ -1,5 +1,6 @@
-// The signed-in Claude account: see it, name it, and switch to another one.
-// One Session can't sign you out of Claude Desktop, so "switch" opens the app and then watches for the change itself.
+// The signed-in Claude account: find it, name it, switch to another one.
+// One Session reads which account Claude Desktop is signed in to (not the email — Claude doesn't keep that on disk),
+// so naming is "this is the account you're signed in to right now; what should we call it?".
 import { h, icon } from './util.js';
 import { api } from './api.js';
 import { state, loadAccounts, notify } from './data.js';
@@ -21,11 +22,10 @@ export function signInScreen(view, { next, title = 'Switch Claude account', cta 
     if (account && account !== baseline) {
       changed = true; clearInterval(timer);
       await loadAccounts(); notify('accounts');
-      const name = info.currentAccountLabel || 'an account with no name yet';
       view.show({
         title: 'Account changed', subtitle: '',
-        body: notice(`Claude Desktop is now signed in to ${name}.`, 'ok'),
-        actions: [button('Continue', () => next(), 'primary')]
+        body: notice(info.currentAccountLabel ? `Claude Desktop is now signed in to ${info.currentAccountLabel}.` : 'Claude Desktop is signed in to a different account. Give it a name next.', 'ok'),
+        actions: [button(info.currentAccountLabel ? 'Continue' : 'Name it', () => next(), 'primary')]
       });
     } else if (manual) {
       live.className = 'status'; live.textContent = account ? 'Still the same account. Switch it in Claude Desktop, then check again.' : 'No signed-in account found yet.';
@@ -51,49 +51,89 @@ export function signInScreen(view, { next, title = 'Switch Claude account', cta 
   timer = setInterval(() => { if (!view.alive || changed) clearInterval(timer); else check(false); }, POLL_MS);
 }
 
-/** The sheet behind the sidebar's account chip. */
+/** The sheet behind the account button in the top bar. */
 export function openAccountSheet() {
   openSheet(view => accountScreen(view));
+}
+
+/** Not signed in (or Claude Desktop closed): say so plainly, and notice the sign-in by itself. */
+function notFoundScreen(view, retry, title) {
+  const status = h('p', { class: 'status', role: 'status' });
+  view.show({
+    title,
+    body: [
+      notice('We can’t see a signed-in Claude account yet.', 'warn'),
+      h('ol', { class: 'steps' },
+        h('li', null, 'Open Claude Desktop and sign in.'),
+        h('li', null, 'Come back here — this page updates by itself.')),
+      status],
+    actions: [button('Check again', retry), button('Open Claude Desktop', async () => {
+      status.className = 'status'; status.textContent = 'Opening Claude Desktop…';
+      try { await api.openClaude(); status.textContent = 'Claude Desktop is open. Sign in there.'; } catch (error) { status.className = 'status err'; status.textContent = error.message; }
+    }, 'primary')]
+  });
+  const timer = setInterval(async () => {
+    if (!view.alive) return clearInterval(timer);
+    try { const info = await api.accounts(); if (info.canIdentifyCurrent) { clearInterval(timer); retry(); } } catch { /* keep waiting */ }
+  }, POLL_MS);
+}
+
+/**
+ * Name the account Claude Desktop is signed in to. Used from the top bar and from the "add to account" flow.
+ * `done(label)` runs after saving; without it the sheet shows a short confirmation.
+ */
+export function namingScreen(view, { done, title = 'Name your Claude account' } = {}) {
+  view.show({ title, body: h('p', { class: 'loading' }, h('span', { class: 'spinner' }), 'Looking for your Claude account…') });
+  api.accounts().then(info => {
+    if (!view.alive) return;
+    if (!info.canIdentifyCurrent) return notFoundScreen(view, () => namingScreen(view, { done, title }), title);
+    const renaming = !!info.currentAccountLabel;
+    const input = h('input', { type: 'text', maxLength: 80, autocomplete: 'off', value: info.currentAccountLabel || '', placeholder: 'e.g. Oliver Personal', 'aria-label': 'Account name', 'data-autofocus': true });
+    const status = h('p', { class: 'status', role: 'status' });
+    const save = async () => {
+      const label = input.value.trim();
+      if (!label) { status.className = 'status err'; status.textContent = 'Type a name first.'; input.focus(); return; }
+      status.className = 'status'; status.textContent = 'Saving…';
+      try {
+        await api.nameAccount(label); await loadAccounts(); notify('accounts');
+        if (done) return done(label);
+        view.show({
+          title: 'Saved',
+          body: [notice(`This account is now “${label}”.`, 'ok'),
+            h('p', { class: 'lede' }, 'Have another Claude account? Switch to it in Claude Desktop and name it too.')],
+          actions: [button('Name another account', () => view.go(v => signInScreen(v, { next: () => v.go(w => namingScreen(w)) }))), button('Done', view.close, 'primary')]
+        });
+      } catch (error) { status.className = 'status err'; status.textContent = error.message; }
+    };
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') save(); });
+    view.show({
+      title: renaming ? 'Rename your Claude account' : title,
+      body: [
+        notice(renaming ? `You’re signed in to “${info.currentAccountLabel}” in Claude Desktop.` : 'We found the account you’re signed in to in Claude Desktop.', 'ok'),
+        h('ul', { class: 'points' },
+          h('li', null, 'Give it a name you’ll recognise later.'),
+          h('li', null, 'For example, if you sign in as ', h('b', null, 'oliver.personal@gmail.com'), ', call it ', h('b', null, '“Oliver Personal”'), ' or ', h('b', null, '“My personal Claude”'), '.')),
+        input, status],
+      actions: [button(renaming ? 'Save' : 'Save name', save, 'primary')]
+    });
+  }).catch(error => view.show({ title, body: notice(error.message, 'err'), actions: [button('Try again', () => namingScreen(view, { done, title }), 'primary')] }));
 }
 
 function accountScreen(view) {
   view.show({ title: 'Claude account', body: h('p', { class: 'loading' }, h('span', { class: 'spinner' }), 'Checking Claude Desktop…') });
   api.accounts().then(info => {
     if (!view.alive) return;
-    const name = info.currentAccountLabel;
-    const rename = () => view.go(v => renameScreen(v, info));
-    const rows = [];
-    if (info.canIdentifyCurrent) rows.push(row({ glyph: icon('pencil', 16), title: name ? 'Rename account' : 'Name this account', detail: 'Shown in the sidebar and when sharing chats', onclick: rename, primary: !name }));
-    rows.push(row({ glyph: icon('person', 16), title: 'Switch Claude account', detail: 'Open Claude Desktop and sign in to another account', onclick: () => view.go(v => signInScreen(v, { next: () => v.go(w => accountScreen(w)) })) }));
-    if (!info.claudeRunning) rows.push(row({ img: 'assets/claude-color.svg', title: 'Open Claude Desktop', detail: 'It must be open to name or check an account', onclick: async () => {
-      view.show({ title: 'Claude account', body: h('p', { class: 'loading' }, h('span', { class: 'spinner' }), 'Opening Claude Desktop…') });
-      try { await api.openClaude(); setTimeout(() => { if (view.alive) accountScreen(view); }, 2500); }
-      catch (error) { view.show({ title: 'Claude account', body: notice(error.message, 'err'), actions: [button('Try again', () => accountScreen(view), 'primary')] }); }
-    } }));
+    if (!info.canIdentifyCurrent) return notFoundScreen(view, () => accountScreen(view), 'Claude account');
+    if (!info.currentAccountLabel) return namingScreen(view);  // signed in but unnamed: go straight to naming
     view.show({
       title: 'Claude account',
-      subtitle: info.claudeRunning ? 'Claude Desktop is open' : 'Claude Desktop is closed',
+      subtitle: 'Signed in to Claude Desktop',
       body: [
-        h('div', { class: 'account-card' }, h('span', { class: 'avatar big' }, (name || '?').slice(0, 1).toUpperCase()), h('div', null, h('b', null, name || 'Unnamed account'), h('small', null, info.currentAccount ? 'Last signed in on this Mac' : 'No account found yet'))),
-        !name && info.canIdentifyCurrent ? notice('This account has no name yet. Add one so you can tell your accounts apart.') : null,
-        h('div', { class: 'group' }, rows)
+        h('div', { class: 'account-card' }, h('span', { class: 'avatar big' }, info.currentAccountLabel.slice(0, 1).toUpperCase()), h('div', null, h('b', null, info.currentAccountLabel), h('small', null, 'The account Claude Desktop is using now'))),
+        h('div', { class: 'group' },
+          row({ glyph: icon('pencil', 16), title: 'Rename this account', detail: 'Shown in the sidebar and when sharing chats', onclick: () => view.go(v => namingScreen(v)) }),
+          row({ glyph: icon('person', 16), title: 'Switch or add a Claude account', detail: 'Sign in to another account in Claude Desktop, then name it', onclick: () => view.go(v => signInScreen(v, { next: () => v.go(w => namingScreen(w)) })) }))
       ]
     });
   }).catch(error => view.show({ title: 'Claude account', body: notice(error.message, 'err'), actions: [button('Try again', () => accountScreen(view), 'primary')] }));
-}
-
-function renameScreen(view, info) {
-  const input = h('input', { type: 'text', maxLength: 80, autocomplete: 'off', value: info.currentAccountLabel || '', placeholder: 'Email or a friendly name', 'aria-label': 'Account name', 'data-autofocus': true });
-  const status = h('p', { class: 'status', role: 'status' });
-  const save = async () => {
-    status.className = 'status'; status.textContent = 'Saving…';
-    try { await api.nameAccount(input.value.trim()); await loadAccounts(); notify('accounts'); view.close(); }
-    catch (error) { status.className = 'status err'; status.textContent = error.message; }
-  };
-  input.addEventListener('keydown', e => { if (e.key === 'Enter') save(); });
-  view.show({
-    title: info.currentAccountLabel ? 'Rename account' : 'Name this account',
-    body: [h('p', { class: 'lede' }, 'This names the account that is signed in to Claude Desktop right now.'), input, status],
-    actions: [button('Save', save, 'primary')]
-  });
 }

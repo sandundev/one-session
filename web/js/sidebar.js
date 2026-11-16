@@ -1,7 +1,7 @@
 // Sidebar: Library, Claude accounts (with workspaces), and the project tree (project → chats → side tasks).
 // Clicking a chat opens it; clicking a project shows its chats as cards.
 import { h, icon, $ } from './util.js';
-import { state, setScope, accountsModel, unlinkedCount, loadAccounts, notify, treeSessions, showAccount, onlyAccount, showAllAccounts, shownTotal } from './data.js';
+import { state, setScope, accountsModel, unlinkedCount, loadAccounts, notify, treeSessions, showAccount, onlyAccount, showAllAccounts, shownTotal, accountTitle, initialOf } from './data.js';
 import { workspaceItem } from './workspace.js';
 import { openAccountSheet } from './account.js';
 
@@ -70,16 +70,22 @@ export function renderSidebar() {
     const kids = open ? h('div', { class: 'nav-children' },
       !a.name ? (a.current ? h('button', { type: 'button', class: 'nav-hint action', onclick: openAccountSheet }, 'This account has no name. Name it…')
         : h('p', { class: 'nav-hint' }, 'No name yet. Sign in to this account in Claude Desktop, then name it from your account in the top bar.')) : null,
-      a.workspaces.map(w => workspaceItem(w, { selected: !scope.recent && scope.account === a.id && scope.workspace === w.organization, onSelect: () => showCards({ recent: false, account: a.id, workspace: w.organization, project: null }) })),
-      a.workspaces.some(w => !w.workspaceLabel) ? h('p', { class: 'nav-hint' }, 'Claude Desktop labels workspaces with a code only. Name them (Work, Personal…) to tell them apart.') : null) : null;
+      a.workspaces.filter(w => !(w.leftoverOf && !(w.chatCount ?? 0))).sort((x, y) => (y.home ? 1 : 0) - (x.home ? 1 : 0)).map(w => workspaceItem(w, { selected: !scope.recent && scope.account === a.id && scope.workspace === w.organization, onSelect: () => showCards({ recent: false, account: a.id, workspace: w.organization, project: null }) })),
+      null) : null;
     return h('div', { class: 'nav-group' },
-      source({ id: a.id, glyph: h('span', { class: 'avatar' }, (a.name || '?').slice(0, 1).toUpperCase()), label: a.name || 'Unnamed account', muted: !a.name, count: a.count, current: a.current, open, toggleOpen }),
+      source({ id: a.id, glyph: h('span', { class: 'avatar' }, initialOf(a.id)), label: accountTitle(a.id), muted: !a.name, count: a.count, current: a.current, open, toggleOpen }),
       kids);
   });
 
   const anyHidden = [...accounts.map(a => a.id), 'unlinked'].some(id => state.hidden.has(id));
+  // Until accounts have names they are hard to tell apart, so ask once, right here.
+  const unnamedCurrent = accounts.some(a => a.current && !a.name), unnamedOther = accounts.some(a => !a.current && !a.name);
+  const namePrompt = unnamedCurrent || unnamedOther ? h('div', { class: 'name-prompt' },
+    h('p', null, unnamedCurrent ? 'Give your Claude accounts names (an email or “Work”) so you can tell them apart.' : 'Name your other account too: sign in to it in Claude Desktop, then name it here.'),
+    h('button', { type: 'button', class: 'btn small primary', onclick: openAccountSheet }, unnamedCurrent ? 'Name this account' : 'Switch account')) : null;
   const accountBlock = h('section', { class: 'nav-section' },
     h('div', { class: 'nav-heading' }, h('h3', null, 'Claude accounts'), anyHidden ? h('button', { type: 'button', class: 'link-button small', onclick: showAllAccounts }, 'Show all') : null),
+    namePrompt,
     ...accountItems,
     unlinked ? source({ id: 'unlinked', glyph: icon('slash', 16), label: 'Not in Claude Desktop', count: unlinked }) : null,
     state.accountsFailed ? h('p', { class: 'nav-hint' }, 'Couldn’t read Claude Desktop. ', h('button', { type: 'button', class: 'link-button', onclick: async () => { await loadAccounts(); notify('accounts'); } }, 'Try again')) : null,
@@ -98,6 +104,6 @@ export function revealOpenChat() {
 export function renderAccountChip() {
   const name = $('#chip-name'), caption = $('#chip-caption');
   if (state.accountsFailed) { name.textContent = 'Account unavailable'; caption.textContent = 'CLAUDE ACCOUNT'; return; }
-  name.textContent = state.currentLabel || (state.currentAccount ? 'Unnamed account' : 'Not signed in');
+  name.textContent = state.currentLabel || (state.currentAccount ? 'No name yet · click to name' : 'Not signed in');
   caption.textContent = state.claudeRunning ? 'CLAUDE ACCOUNT · SIGNED IN' : 'CLAUDE ACCOUNT · LAST KNOWN';
 }

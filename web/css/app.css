@@ -618,3 +618,18 @@ body.reading .coffee-side { bottom: max(120px, calc(env(safe-area-inset-bottom) 
 .transfer-mid small { color: var(--fresh-ink); font-size: 11.5px; font-weight: 700; white-space: nowrap; }
 .transfer-end small.good { color: var(--fresh-ink); font-weight: 600; }
 .transfer-end small.warn { color: var(--warn); font-weight: 600; }
+
+/* The option most people want, marked with a star */
+.featured-row { position: relative; background: linear-gradient(90deg, var(--accent-faint), transparent 70%); box-shadow: inset 3px 0 0 var(--accent); }
+.feature-badge { display: inline-flex; align-items: center; gap: 3px; margin-left: 8px; padding: 0 7px 0 5px; border-radius: 99px; background: linear-gradient(135deg, #ffe58a, #ffc43d); color: #5b4300; font-size: 10.5px; font-weight: 700; line-height: 18px; vertical-align: 1px; white-space: nowrap; }
+
+/* Asking for account names until they exist */
+.name-prompt { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 2px 0 8px; padding: 10px 12px; border-radius: 10px; background: var(--accent-faint); box-shadow: inset 0 0 0 1px var(--accent-soft); }
+.name-prompt p { margin: 0; color: var(--label); font-size: 12px; line-height: 1.45; }
+
+/* Leftover workspace folders (another account's workspace left behind) */
+.ws.leftover .ws-name { color: var(--tertiary); font-style: italic; font-weight: 500; }
+.ws.leftover .ws-hint { color: var(--warn); }
+/* Short bullet points in sheets */
+.points { display: flex; flex-direction: column; gap: 6px; margin: 0; padding-left: 18px; color: var(--secondary); font-size: 13.5px; line-height: 1.45; }
+.points b { color: var(--label); font-weight: 600; }
