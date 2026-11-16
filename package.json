@@ -1,11 +1,11 @@
 {
-  "dependencies": {
-    "dompurify": "^3.4.17",
-    "marked": "^18.1.2"
-  },
+  "name": "one-session",
+  "private": true,
+  "description": "A private, local home for your Claude Code conversations.",
+  "engines": { "node": ">=18" },
   "scripts": {
-    "start": "python3 serve.py",
-    "import": "python3 import_sessions.py",
+    "start": "node scripts/start.mjs",
+    "test": "node scripts/python.mjs -m unittest discover -s tests",
     "build:mac": "sh desktop/build-mac.sh"
   }
 }

@@ -163,9 +163,14 @@ def desktop_indexes(root: Path) -> dict[str, list[dict[str, Any]]]:
             if not isinstance(cli_id, str) or not cli_id:
                 continue
             account, org = path.parent.parent.name, path.parent.name
-            record = {"account": account, "organization": org, "archived": bool(entry.get("isArchived"))}
-            if record not in found.setdefault(cli_id, []):
-                found[cli_id].append(record)
+            activity = entry.get("lastActivityAt")
+            record = {"account": account, "organization": org, "archived": bool(entry.get("isArchived")),
+                      # When this account last used the chat (ms). Every account's entry points at the same transcript;
+                      # the newest one tells you which account you were last working in.
+                      "lastActivityAt": activity if isinstance(activity, (int, float)) and not isinstance(activity, bool) and activity > 0 else None}
+            entries = found.setdefault(cli_id, [])
+            if not any(r["account"] == account and r["organization"] == org for r in entries):
+                entries.append(record)
         except (OSError, ValueError, AttributeError):
             continue
     return found

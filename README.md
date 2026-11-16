@@ -1,52 +1,47 @@
 # One Session
 
-**Why pay for Claude Max or Ultra when you can use 2× Claude Pro?**
-
-Carry on across accounts with One Session. Plans differ in usage limits and features; see [Claude pricing](https://claude.com/pricing).
-
-Browse your local Claude Code conversations and prepare a handoff to Claude Code, Codex, or another coding agent. Free and local to your computer.
+**All your Claude Code chats in one place — and carry any of them on, in any account.**
 
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-%E2%98%95%20Support%20the%20project-FFDD66?style=for-the-badge)](https://buymeacoffee.com/sandun)
 
-## Download
+## What it does
 
-[Download for macOS (Apple Silicon)](https://github.com/sandundev/one-session/releases/download/v0.3.0-preview/One-Session-Apple-Silicon.dmg) — preview build for Apple Silicon. It is not notarized by Apple.
+- Shows every Claude Code conversation on your computer as a card, grouped by project in the sidebar.
+- Searches every message, not just titles.
+- Continues any chat in Claude, Codex or another assistant, with the full history handed over.
+- Copies a chat into another Claude account, and brings an account that's behind up to date.
+- Free, private and local: nothing leaves your computer.
 
-## Get started
+## Install
 
-1. Install Node.js, npm, and Python 3.9 or newer.
-2. Clone and start One Session:
+**Mac app (Apple Silicon):** download `One-Session-Apple-Silicon.dmg` from [Releases](https://github.com/sandundev/one-session/releases), drag it to Applications, then right-click → **Open** the first time (it isn't notarized by Apple).
 
-   ```sh
-   git clone https://github.com/sandundev/one-session.git
-   cd one-session
-   npm install
-   npm start
-   ```
-
-3. Open the local address shown in the terminal. Press Ctrl+C to stop.
-
-On Windows, run `py serve.py` after `npm install` if `python3` is unavailable.
-
-## Your conversations
-
-- By default, One Session reads `~/.claude/projects`. To use another folder, run `npm start -- --source /path/to/projects`.
-- Open a conversation to read it or prepare a handoff for another agent.
-- Sharing a Claude Code chat between accounts is experimental. If a shared chat does not appear, restart Claude Desktop and check the selected workspace.
-- Your archive and handoffs stay on your computer. Cloud-only chats are not imported.
-
-## Themes
-
-Use the **Theme** button at the top right to pick a colour theme (Indigo, Orchid, Ocean, Sunset, Rose or Graphite) and a mode (Auto, Light or Dark). The choice is saved on your device. To add a theme, add three values (`--h`, `--a`, `--b`) in `styles.css` and one entry in `theme.js`.
-
-## Build the Mac installer
+**Web app (Mac, Windows, Linux):** needs [Node.js](https://nodejs.org/) and [Python 3.9+](https://www.python.org/downloads/).
 
 ```sh
-npm run build:mac
+git clone https://github.com/sandundev/one-session.git
+cd one-session
+npm start
 ```
 
-This runs `desktop/build-mac.sh`, which packages the app and writes `dist/One-Session-Apple-Silicon-current.dmg`. It needs Xcode's command line tools; PyInstaller is installed into a local `.build-venv` the first time.
+It opens in your browser at http://127.0.0.1:8000/.
 
-## Uninstall on Mac
+## Use a chat in another Claude account
 
-Quit One Session and move it from Applications to the Trash. Your local archive remains in `~/Library/Application Support/One Session`; remove that folder separately if you also want to delete your saved data.
+1. Open a chat and click **Continue this chat → Continue in Claude → Add to another Claude account**.
+2. Every account is listed with where it stands:
+   - **Doesn't have this chat yet** → click **Add**, then confirm.
+   - **Behind** (missing your latest messages) → click **Update** to bring it to the same point.
+   - **Up to date** → nothing to do; it shows how to find the chat in Claude.
+3. In Claude Desktop, switch to that account, choose **Code**, and open the chat.
+
+Tips: name each account once (click your account in the top bar) so they're easy to tell apart. To update the account Claude Desktop is open on, quit Claude Desktop first — One Session waits for it.
+
+## Hand a chat to a new assistant
+
+**Continue this chat → Start a new Claude Code chat**, **Continue in Codex**, or **Another app**. One Session saves the whole conversation as readable files and gives you a ready-made prompt that tells the new chat what to read.
+
+## For developers
+
+- `npm test` runs the tests.
+- `sh desktop/build-mac.sh` builds the Mac app into `dist/`.
