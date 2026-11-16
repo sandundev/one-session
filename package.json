@@ -1,5 +1,6 @@
 {
   "name": "one-session",
+  "version": "1.0.0",
   "private": true,
   "description": "A private, local home for your Claude Code conversations.",
   "engines": { "node": ">=18" },

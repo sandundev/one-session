@@ -14,7 +14,7 @@
 
 ## Install
 
-**Mac app (Apple Silicon):** download `One-Session-Apple-Silicon.dmg` from [Releases](https://github.com/sandundev/one-session/releases), drag it to Applications, then right-click → **Open** the first time (it isn't notarized by Apple).
+**Mac app (Apple Silicon):** download the notarized installer from [Releases](https://github.com/sandundev/one-session/releases/latest), open it and drag One Session to Applications.
 
 **Web app (Mac, Windows, Linux):** needs [Node.js](https://nodejs.org/) and [Python 3.9+](https://www.python.org/downloads/).
 
@@ -45,3 +45,4 @@ Tips: name each account once (click your account in the top bar) so they're easy
 
 - `npm test` runs the tests.
 - `sh desktop/build-mac.sh` builds the Mac app into `dist/`.
+- To sign and notarize a release, set `SIGNING_IDENTITY` to a Developer ID Application identity and `NOTARY_PROFILE` to a configured notarytool Keychain profile before running the build.
