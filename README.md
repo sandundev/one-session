@@ -14,17 +14,17 @@
 
 ## Install
 
-**Mac app (Apple Silicon):** download the notarized installer from [Releases](https://github.com/sandundev/one-session/releases/latest), open it and drag One Session to Applications.
-
 **Web app (Mac, Windows, Linux):** needs [Node.js](https://nodejs.org/) and [Python 3.9+](https://www.python.org/downloads/).
 
 ```sh
-git clone https://github.com/sandundev/one-session.git
+git clone https://gitlab.com/sandun.lewke/one-session.git
 cd one-session
 npm start
 ```
 
 It opens in your browser at http://127.0.0.1:8000/.
+
+**Mac app (Apple Silicon):** from the same folder, run `npm run build:mac`, then drag `dist/One Session.app` into Applications. Needs the Xcode command line tools.
 
 ## Use a chat in another Claude account
 
@@ -44,5 +44,4 @@ Tips: name each account once (click your account in the top bar) so they're easy
 ## For developers
 
 - `npm test` runs the tests.
-- `sh desktop/build-mac.sh` builds the Mac app into `dist/`.
-- To sign and notarize a release, set `SIGNING_IDENTITY` to a Developer ID Application identity and `NOTARY_PROFILE` to a configured notarytool Keychain profile before running the build.
+- `npm run build:mac` builds the Mac app into `dist/`. Set `SIGNING_IDENTITY` to a Developer ID Application identity to sign it with your own certificate.
