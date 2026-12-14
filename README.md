@@ -28,18 +28,18 @@ It opens in your browser at http://127.0.0.1:8000/.
 
 ## Use a chat in another Claude account
 
-1. Open a chat and click **Continue this chat → Continue in Claude → Add to another Claude account**.
-2. Every account is listed with where it stands:
-   - **Doesn't have this chat yet** → click **Add**, then confirm.
-   - **Behind** (missing your latest messages) → click **Update** to bring it to the same point.
-   - **Up to date** → nothing to do; it shows how to find the chat in Claude.
+1. Open a chat and click **Continue this chat**.
+2. Every account is listed with one button:
+   - **Add**: it doesn't have the chat yet.
+   - **Update**: it's outdated (missing your latest messages).
+   - **Open**: it's up to date; shows how to find the chat in Claude.
 3. In Claude Desktop, switch to that account, choose **Code**, and open the chat.
 
 Tips: name each account once (click your account in the top bar) so they're easy to tell apart. To update the account Claude Desktop is open on, quit Claude Desktop first — One Session waits for it.
 
 ## Hand a chat to a new assistant
 
-**Continue this chat → Start a new Claude Code chat**, **Continue in Codex**, or **Another app**. One Session saves the whole conversation as readable files and gives you a ready-made prompt that tells the new chat what to read.
+At the bottom of **Continue this chat**, choose **New Claude chat**, **Codex** or **Another app**. One Session saves the whole conversation as readable files and gives you a ready-made prompt that tells the new chat what to read.
 
 ## For developers
 

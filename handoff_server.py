@@ -125,8 +125,8 @@ def create_handoff(session_id):
         latest[entry.get('account')] = max(latest.get(entry.get('account')) or 0, entry.get('lastActivityAt') or 0)
     accounts = [{'account': account, 'lastActivityAt': at or None} for account, at in sorted(latest.items(), key=lambda item: item[1] or 0, reverse=True)]
     account_lines = [f'- {labels.get(a.get("account"), "Unnamed Claude account")}' + (f' — last used {datetime.fromtimestamp(a["lastActivityAt"] / 1000).strftime("%Y-%m-%d %H:%M")}' if a.get('lastActivityAt') else '') + (' (most recent)' if i == 0 and len(accounts) > 1 else '') for i, a in enumerate(accounts)]
-    source_path = session.get('sourcePath')
-    original = source_path if isinstance(source_path, str) and Path(source_path).is_file() else None
+    # A chat Claude split across several transcript files lists them all, oldest first.
+    originals = [p for p in session.get('sourcePaths') or [session.get('sourcePath')] if isinstance(p, str) and Path(p).is_file()]
     project = session.get('projectPath') or 'Unknown'
     readme = '\n'.join([
         f'# Handoff: {title}',
@@ -146,7 +146,7 @@ def create_handoff(session_id):
         '- conversation.md — the whole conversation as Markdown. It starts with a contents list giving the line where each turn begins, so you can open just the part you need.',
         '- transcript.json — the same conversation as structured JSON, including tool inputs and outputs. Use a JSON parser for it; it is one long line.',
         *(['- side-tasks/ — side tasks (sub-agent chats) started from this conversation:', *['  ' + line for line in side]] if side else []),
-        f'- Original Claude Code record: {original}' if original else '- Original Claude Code record: not available on this computer.',
+        *([f'- Original Claude Code record: {path}' for path in originals] or ['- Original Claude Code record: not available on this computer.']),
         '',
         '## How to continue',
         '1. Read recent.md to see where the conversation stopped.',
@@ -281,10 +281,7 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError('Invalid session ID')
                     selected_session = json.loads((ROOT / 'data' / 'sessions' / (selected + '.json')).read_text(encoding='utf-8'))
                     source_id = selected_session.get('sourceSessionId')
-                    for path, entry in desktop_copy.indexes(root):
-                        marker = path.parent / ('deleted_' + path.stem.removeprefix('local_'))
-                        if entry.get('cliSessionId') == source_id and not marker.exists():
-                            listed.add((path.parent.parent.name, path.parent.name))
+                    listed = {(path.parent.parent.name, path.parent.name) for path, _ in desktop_copy._live_entries(root, source_id)}
                     source_accounts = sorted({account for account, _ in listed})
                 everything = [workspace_target(account.name, labels.get(account.name, ''), org)
                               for account in sorted(root.glob('*')) if account.is_dir() and desktop_copy.UUID.fullmatch(account.name)
@@ -332,6 +329,9 @@ class Handler(BaseHTTPRequestHandler):
                 session_path = ROOT / 'data' / 'sessions' / (session_id + '.json')
                 session = json.loads(session_path.read_text(encoding='utf-8'))
                 with COPY_LOCK:
+                    preview = desktop_copy.copy_chat(desktop_copy.desktop_root(), session['sourceSessionId'], request['account'], request['organization'])
+                    if self.path == '/desktop-copy' and preview['restoring'] and request['account'] == desktop_copy.current_account_id() and desktop_copy.desktop_running():
+                        raise ValueError('Quit Claude Desktop before restoring this chat, then try again.')
                     result = desktop_copy.copy_chat(desktop_copy.desktop_root(), session['sourceSessionId'], request['account'], request['organization'], self.path == '/desktop-copy')
                 self.reply(200, result)
         except desktop_copy.AlreadyListed as e:

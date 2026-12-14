@@ -73,6 +73,7 @@ export function refreshArchive() {
     await api.refresh();
     index = null; state.hits = null; details.clear();
     if (!await loadArchive()) throw Error('The archive was refreshed, but could not be loaded yet. Please try again.');
+    state.openId = findSession(state.openId)?.id || state.openId;  // the open chat may have moved to a new transcript
     state.lastRefresh = Date.now();
     if (state.query) runSearch(state.query);
     if (state.openId && snapshot(state.openId) !== openBefore) notify('open-changed');
@@ -243,7 +244,7 @@ export function detail(id) {
 
 export function findSession(id) {
   for (const s of state.all) {
-    if (s.id === id) return s;
+    if (s.id === id || s.formerIds?.includes(id)) return s;
     const child = (s.children || []).find(c => c.id === id);
     if (child) return child;
   }

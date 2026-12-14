@@ -54,11 +54,54 @@ class Sync(unittest.TestCase):
         self.assertEqual((result['behind'], result['fromAccount'], result['fromMessages'], result['toMessages']), (True, OLD_ACC, 30, 12))
         self.assertFalse(desktop_copy.sync_chat(self.root, SESSION, OLD_ACC, transcript=transcript)['behind'])
 
+    def test_a_chat_that_moved_to_a_new_transcript_is_updated_not_added(self):
+        moved = '66666666-6666-6666-6666-666666666666'
+        path = self.root / NEW_ACC / ORG_A / 'local_abc.json'
+        entry = json.loads(path.read_text()); entry.update(cliSessionId=moved, priorCliSessionIds=[SESSION]); path.write_text(json.dumps(entry))
+        for session in (moved, SESSION):
+            progress = desktop_copy.chat_progress(self.root, session, None)
+            self.assertEqual((progress['leader'], progress['accounts'][OLD_ACC]['behind']), (NEW_ACC, True))
+            with self.assertRaises(desktop_copy.AlreadyListed):
+                desktop_copy.copy_chat(self.root, session, OLD_ACC, ORG_B)
+        self.assertFalse(desktop_copy.sync_chat(self.root, moved, NEW_ACC)['behind'])
+        self.assertTrue(desktop_copy.sync_chat(self.root, moved, OLD_ACC, apply=True)['applied'])
+        updated = json.loads(self.old_file.read_text())
+        self.assertEqual((updated['cliSessionId'], updated['priorCliSessionIds'], updated['permissionMode']), (moved, [SESSION], 'ask'))
+
     def test_newest_account_is_never_overwritten(self):
         before = (self.root / NEW_ACC / ORG_A / 'local_abc.json').read_text()
         result = desktop_copy.sync_chat(self.root, SESSION, NEW_ACC, apply=True)
         self.assertFalse(result['behind'])
         self.assertEqual((self.root / NEW_ACC / ORG_A / 'local_abc.json').read_text(), before)
+
+    def test_restore_deleted_target_and_keep_other_accounts_live(self):
+        marker = self.old_file.with_name('deleted_abc')
+        marker.write_text('deleted')
+        self.assertIn(NEW_ACC, desktop_copy.chat_progress(self.root, SESSION, None)['accounts'])
+        preview = desktop_copy.copy_chat(self.root, SESSION, OLD_ACC, ORG_B)
+        self.assertTrue(preview['restoring'])
+        self.assertTrue(marker.exists())
+        result = desktop_copy.copy_chat(self.root, SESSION, OLD_ACC, ORG_B, apply=True)
+        self.assertFalse(marker.exists())
+        self.assertEqual(json.loads(self.old_file.read_text())['completedTurns'], 22)
+        self.assertEqual((Path(result['backup']) / 'deleted_abc').read_text(), 'deleted')
+        self.assertEqual(json.loads((Path(result['backup']) / 'target-local_abc.json').read_text())['completedTurns'], 14)
+
+    def test_copy_when_marker_exists_in_another_account(self):
+        (self.root / OLD_ACC / ORG_B / 'deleted_abc').write_text('deleted')
+        dest = self.root / '66666666-6666-6666-6666-666666666666' / ORG_B
+        dest.mkdir(parents=True)
+        result = desktop_copy.copy_chat(self.root, SESSION, dest.parent.name, ORG_B, apply=True)
+        self.assertTrue(result['applied'])
+        self.assertEqual(json.loads((dest / 'local_abc.json').read_text())['completedTurns'], 22)
+
+    def test_restore_marker_without_remaining_target_index(self):
+        self.old_file.unlink()
+        marker = self.old_file.with_name('deleted_abc')
+        marker.write_text('deleted')
+        desktop_copy.copy_chat(self.root, SESSION, OLD_ACC, ORG_B, apply=True)
+        self.assertTrue(self.old_file.exists())
+        self.assertFalse(marker.exists())
 
 
 

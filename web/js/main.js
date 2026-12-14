@@ -101,6 +101,7 @@ function showCards() {
 
 async function show(id) {
   const run = ++openRun;
+  if (id) id = findSession(id)?.id || id;
   if (id !== state.openId) draft.value = '';
   state.openId = id;
   openSession = null;

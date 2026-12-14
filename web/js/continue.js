@@ -1,5 +1,5 @@
-// "Continue this chat": one sheet that checks which Claude account the chat lives in and offers the right next step.
-// Flow: choose → Claude (open original / add to another account / new chat) | Codex | another app.
+// "Continue this chat": most people come here to carry a chat on in another Claude account, so the sheet opens on the
+// accounts, each with one button (Open, Update or Add). Other assistants are a smaller second choice underneath.
 // Every screen ends in a real action (open an app, copy, save) — there are no dead ends.
 import { h, icon, copyText, shortDate, plural, usedWhen } from './util.js';
 import { api } from './api.js';
@@ -8,120 +8,27 @@ import { openSheet, button, row, notice } from './sheet.js';
 import { thankAfterSuccess } from './support.js';
 import { signInScreen, namingScreen } from './account.js';
 
-const CLAUDE = 'assets/claude-color.svg';
-const CODEX = 'assets/codex-color.svg';
-
 export function openContinue(session, { note = '', onNote } = {}) {
   const ctx = { session, note, onNote, sources: [...new Set((session.desktopAccounts || []).map(a => a.account))] };
-  openSheet(view => chooseScreen(view, ctx));
+  openSheet(view => accountsScreen(view, ctx));
 }
 
 /* ---------- Which Claude account is this chat in, and which copy got furthest? ----------
    Every account opens the same transcript, but each remembers its own last reply. Where that reply sits in the
    transcript (from the helper's chatProgress) says how far that account got; last activity is only a fallback. */
 
-function standings(info, ctx) {
-  const progress = info.chatProgress?.accounts || {}, used = new Map(chatAccounts(ctx.session).map(a => [a.account, a.at]));
-  const ids = [...new Set([...Object.keys(progress), ...used.keys()])];
-  const line = id => progress[id]?.line ?? -1;
-  const leader = ids.sort((a, b) => (line(b) - line(a)) || ((used.get(b) || 0) - (used.get(a) || 0)))[0];
-  const behind = id => id !== leader && (line(id) >= 0 && line(leader) >= 0 ? line(id) < line(leader) : (used.get(id) || 0) < (used.get(leader) || 0));
-  const missing = id => Math.max(0, (progress[leader]?.messages ?? 0) - (progress[id]?.messages ?? 0));
+function standings(info) {
+  const progress = info.chatProgress?.accounts || {}, leader = info.chatProgress?.leader;
+  const behind = id => !!progress[id]?.behind;
+  const missing = id => {
+    const theirs = progress[leader]?.messages, mine = progress[id]?.messages;
+    return theirs == null || mine == null ? 0 : Math.max(0, theirs - mine);
+  };
   return { leader, behind, missing, total: info.chatProgress?.totalMessages || 0 };
 }
 
-/* ---------- Which Claude account is this chat in? ---------- */
-
-async function checkClaude(ctx) {
-  let info = {};
-  try { info = await api.accounts(ctx.sources, ctx.session.id); } catch { /* helper unreachable: treated as "unknown" below */ }
-  const listed = info.listedAccounts || ctx.sources, signedIn = info.currentAccount || '';
-  return {
-    info, listed, signedIn,
-    mine: !!signedIn && listed.includes(signedIn),
-    me: info.currentAccountLabel || 'your signed-in account',
-    where: (info.sourceAccountLabels || []).join(', ') || 'another Claude account',
-    canShare: !!signedIn && listed.length > 0,
-    latest: standings(info, ctx).leader,
-    latestName: listed.length > 1 && standings(info, ctx).behind(signedIn) ? accountTitle(standings(info, ctx).leader) : ''
-  };
-}
-
-function statusLine(c) {
-  if (c.mine && c.latestName && c.latest !== c.signedIn) return { tone: 'warn', text: `In ${c.me}, but behind ${c.latestName}` };
-  if (c.mine) return { tone: 'ok', text: `Already in ${c.me}` };
-  if (c.signedIn && c.listed.length) return { tone: '', text: `Listed in ${c.where}` };
-  if (c.signedIn) return { tone: '', text: 'Not in Claude Desktop yet' };
-  return { tone: '', text: 'Sign in to Claude Desktop to check' };
-}
-
-/* ---------- 1. Choose ---------- */
-
-function chooseScreen(view, ctx) {
-  const claudeDetail = h('small', null, 'Checking your account…');
-  const note = h('textarea', { rows: 2, placeholder: 'Optional: tell the next assistant what to do next…', 'aria-label': 'Note for the next assistant', value: ctx.note });
-  note.addEventListener('input', () => { ctx.note = note.value; ctx.onNote?.(note.value); });
-  const claudeRow = h('button', { type: 'button', class: 'row primary-row', onclick: () => view.go(v => claudeScreen(v, ctx)) },
-    h('img', { src: CLAUDE, alt: '', width: 30, height: 30 }),
-    h('span', { class: 'row-text' }, h('b', null, 'Continue in Claude'), claudeDetail), icon('chevronRight', 16));
-  view.show({
-    title: 'Continue this chat',
-    subtitle: ctx.session.title || 'Untitled session',
-    body: [
-      h('label', { class: 'field' }, h('span', null, 'Note for the next assistant'), note),
-      h('div', { class: 'group' },
-        claudeRow,
-        row({ img: CODEX, title: 'Continue in Codex', detail: 'Starts a new chat with a ready-made prompt', onclick: () => view.go(v => handoffScreen(v, ctx, 'Codex')) }),
-        row({ glyph: icon('external', 16), title: 'Another app', detail: 'Copy a prompt for any other assistant', onclick: () => view.go(v => handoffScreen(v, ctx, 'another desktop agent')) }))
-    ]
-  });
-  checkClaude(ctx).then(c => { if (!view.alive) return; const s = statusLine(c); claudeDetail.textContent = s.text; claudeDetail.className = s.tone; });
-}
-
-/* ---------- 2. Claude ---------- */
-
-function claudeScreen(view, ctx) {
-  view.show({ title: 'Continue in Claude', subtitle: ctx.session.title, body: h('p', { class: 'loading' }, h('span', { class: 'spinner' }), 'Checking your Claude account…') });
-  checkClaude(ctx).then(c => {
-    if (!view.alive) return;
-    const s = statusLine(c);
-    const rows = [];
-    if (c.mine && c.latestName && c.latest !== c.signedIn) rows.push(row({ glyph: h('span', { class: 'row-behind' }, icon('refresh', 15)), title: `Update ${c.me} first`, detail: `It’s behind ${c.latestName}. Bring it up to date, then continue.`, primary: true, onclick: () => view.go(v => syncScreen(v, ctx, c.info, { id: c.signedIn, name: c.info.currentAccountLabel || '', current: true })) }));
-    if (c.mine) rows.push(row({ img: CLAUDE, title: 'Continue the original chat', detail: 'Opens Claude Desktop so you can pick up where you left off', primary: !(c.latestName && c.latest !== c.signedIn), onclick: () => view.go(v => openedScreen(v, ctx, c)) }));
-    else if (c.canShare) rows.push(row({ img: CLAUDE, title: `Add to ${c.me}`, detail: 'Your signed-in account doesn’t have this chat yet', primary: true, featured: 'Most used', onclick: () => view.go(v => shareScreen(v, ctx, c.signedIn)) }));
-    else if (!c.signedIn) rows.push(row({ img: CLAUDE, title: 'Open Claude Desktop', detail: 'Sign in so One Session can find your account', primary: true, onclick: () => view.go(v => signInScreen(v, { next: () => claudeScreen(v, ctx), title: 'Sign in to Claude Desktop', cta: 'Open Claude Desktop' })) }));
-    rows.push(row({ img: CLAUDE, title: 'Start a new Claude Code chat', detail: 'Prepares a handoff with the full history', primary: !c.mine && !c.canShare && !!c.signedIn, onclick: () => view.go(v => handoffScreen(v, ctx, 'Claude Code')) }));
-    if (c.mine) rows.push(row({ img: CLAUDE, title: 'Add to another Claude account', detail: 'Both accounts will open the same chat', featured: 'Most used', onclick: () => view.go(v => shareScreen(v, ctx)) }));
-    view.show({
-      title: 'Continue in Claude',
-      subtitle: ctx.session.title,
-      body: [notice(s.text, s.tone), h('div', { class: 'group' }, rows)]
-    });
-  });
-}
-
-function openedScreen(view, ctx, c) {
-  const status = h('p', { class: 'status', role: 'status' }, 'Opening Claude Desktop…');
-  const open = async () => {
-    status.className = 'status'; status.textContent = 'Opening Claude Desktop…';
-    try { await api.openClaude(); thankAfterSuccess(); if (view.alive) status.textContent = 'Claude Desktop is open.'; }
-    catch (error) { if (view.alive) { status.className = 'status err'; status.textContent = error.message; } }
-  };
-  view.show({
-    title: `Continue in ${c.me}`,
-    subtitle: ctx.session.title,
-    body: [
-      h('ol', { class: 'steps' }, h('li', null, 'In Claude Desktop, choose ', h('b', null, 'Code'), '.'), h('li', null, 'Find ', h('b', null, `“${ctx.session.title || 'this chat'}”`), ' in the sidebar.'), h('li', null, 'Keep going — it has the full history.')),
-      status
-    ],
-    actions: [button('Open Claude Desktop again', open, ''), button('Done', view.close, 'primary')]
-  });
-  open();
-}
-
-/* ---------- 3. Add this chat to another Claude account ----------
-   One list of your Claude accounts, each saying plainly whether it already has this chat.
-   Pick one → confirm → done. The workspace is chosen for you (the one you used most recently in that account);
+/* ---------- Your Claude accounts ----------
+   Pick the account to carry on in. Adding picks the workspace for you (the one used most recently in that account);
    it's only mentioned, with a "Change" link, when the account has more than one. */
 
 const inline = title => /^(Your|Other) /.test(title) ? title[0].toLowerCase() + title.slice(1) : title;  // "…behind your signed-in account"
@@ -144,49 +51,72 @@ function accountsFrom(info, ctx) {
   return [...byId.values()].sort((a, b) => (b.has - a.has) || (b.current - a.current) || a.name.localeCompare(b.name));
 }
 
-function shareScreen(view, ctx, preferred) {
-  view.show({ title: 'Add to another Claude account', subtitle: ctx.session.title, body: h('p', { class: 'loading' }, h('span', { class: 'spinner' }), 'Looking at your Claude accounts…') });
-  const reload = () => view.go(v => shareScreen(v, ctx));
+const state = (tone, text) => h('span', { class: 'state ' + tone }, text);
+const action = (label, solid) => h('span', { class: 'btn row-action' + (solid ? ' primary' : '') }, label);
+
+/** One account: what state its copy of the chat is in, and the one thing to do about it. */
+function accountRow(view, ctx, info, a, reload) {
+  const st = standings(info), here = a.current ? 'Signed in now · ' : '';
+  const line = (tone, text, rest = '') => [here, state(tone, text), rest];
+  const make = (detail, label, solid, onclick) => row({ glyph: avatar(a.id), title: accountTitle(a.id), detail, trailing: action(label, solid), onclick });
+  const open = () => view.go(v => continueScreen(v, ctx, a));
+
+  if (a.has && st.behind(a.id)) return make(line('warn', 'Outdated', st.missing(a.id) ? ` · missing your last ${plural(st.missing(a.id), 'message')}` : ' · missing the latest replies'),
+    'Update', true, () => view.go(v => syncScreen(v, ctx, info, a)));
+  if (a.has && info.chatProgress?.accounts[a.id]?.diverged) return make(line('warn', 'Has its own replies', ' · left as it is'), 'Open', false, open);
+  if (a.has) return make(line('ok', 'Up to date', a.lastUsed ? ` · last used ${usedWhen(a.lastUsed)}` : ''), 'Open', false, open);
+  if (a.name) return make(here + 'Doesn’t have this chat yet', 'Add', true, () => {
+    const sel = { ws: a.workspaces[0] };  // sel survives Back from 'Which workspace?'
+    view.go(v => confirmScreen(v, ctx, a, sel));
+  });
+  if (a.current) return make(here + 'Give it a name to add this chat', 'Name it', true, () => view.go(v => namingScreen(v, { done: reload })));
+  return make('No name yet · sign in to it once and name it', 'Sign in', false, () => view.go(v => signInScreen(v, { next: reload, title: 'Sign in to that account', cta: 'Open Claude Desktop' })));
+}
+
+/** The other ways to carry on: a fresh chat that is handed the full history. */
+function otherWays(view, ctx, lead) {
+  const way = (label, target) => h('button', { type: 'button', class: 'btn', onclick: () => view.go(v => handoffScreen(v, ctx, target)) }, label);
+  return h('div', { class: 'other-ways' }, h('span', null, lead),
+    h('div', null, way('New Claude chat', 'Claude Code'), way('Codex', 'Codex'), way('Another app', 'another desktop agent')));
+}
+
+function accountsScreen(view, ctx) {
+  const show = (...body) => view.show({ title: 'Continue this chat', subtitle: ctx.session.title || 'Untitled session', body });
+  const reload = () => view.go(v => accountsScreen(v, ctx));
+  show(h('p', { class: 'loading' }, h('span', { class: 'spinner' }), 'Looking at your Claude accounts…'));
   api.accounts(ctx.sources, ctx.session.id).then(info => {
     if (!view.alive) return;
     const accounts = accountsFrom(info, ctx);
-    const pick = a => { const sel = { ws: a.workspaces[0] }; view.go(v => confirmScreen(v, ctx, a, sel)); };  // sel survives Back from 'Which workspace?'
-    const direct = preferred && accounts.find(a => a.id === preferred && a.name && !a.has);
-    if (direct) return pick(direct);  // "Add to <your signed-in account>" goes straight to the confirm step
-
-    const holders = accounts.filter(a => a.has);
-    const st = standings(info, ctx);
-    const rows = accounts.map(a => {
-      if (a.has && holders.length > 1 && st.behind(a.id)) return row({
-        glyph: h('span', { class: 'row-behind' }, icon('refresh', 15)), title: accountTitle(a.id),
-        detail: st.missing(a.id) ? `Behind · missing your last ${plural(st.missing(a.id), 'message')}` : 'Behind · missing the latest replies', primary: true,
-        trailing: h('span', { class: 'chip behind-chip' }, 'Update'), onclick: () => view.go(v => syncScreen(v, ctx, info, a))
-      });
-      if (a.has) return row({
-        glyph: h('span', { class: 'row-check' }, icon('check', 16)), title: accountTitle(a.id),
-        detail: (holders.length > 1 ? 'Up to date' : 'Already has this chat') + (a.lastUsed ? ` · last used ${usedWhen(a.lastUsed)}` : ''),  // "behind" is checked above
-        trailing: icon('chevronRight', 16), onclick: () => view.go(v => alreadyScreen(v, ctx, a))
-      });
-      if (!a.name && a.current) return row({ glyph: avatar(a.id), title: 'Your signed-in account', detail: 'Give it a name to add this chat here', onclick: () => view.go(v => identifyScreen(v, ctx, info, reload)) });
-      if (!a.name) return row({ glyph: avatar(a.id), title: accountTitle(a.id), detail: 'No name yet · sign in to it in Claude Desktop and name it to use it here', onclick: () => view.go(v => signInScreen(v, { next: reload, title: 'Sign in to that account', cta: 'Open Claude Desktop' })) });
-      return row({ glyph: avatar(a.id), title: a.name, detail: a.current ? 'Signed in now · doesn’t have this chat yet' : 'Doesn’t have this chat yet', primary: true, trailing: h('span', { class: 'chip accent add-chip' }, 'Add'), onclick: () => pick(a) });
-    });
-    rows.push(row({ glyph: icon('plus', 16), title: 'Another Claude account', detail: 'Not listed? Sign in to it in Claude Desktop and it will appear here', onclick: () => view.go(v => signInScreen(v, { next: reload, title: 'Add another Claude account', cta: 'Open Claude Desktop' })) }));
-    const missing = accounts.some(a => !a.has);
-    const behind = holders.filter(a => holders.length > 1 && st.behind(a.id)), leader = holders.find(a => a.id === st.leader);
-    view.show({
-      title: 'Add to another Claude account',
-      subtitle: ctx.session.title,
-      body: [
-        behind.length ? notice(`${behind.map(a => accountTitle(a.id)).join(' and ')} ${behind.length > 1 ? 'are' : 'is'} behind ${leader ? inline(accountTitle(leader.id)) : 'your latest account'}. Update ${behind.length > 1 ? 'them' : 'it'} so ${behind.length > 1 ? 'they open' : 'it opens'} the chat where you left off.`, 'warn') : null,
-        h('p', { class: 'lede' }, missing ? 'Pick the account that should also have this chat. It stays where it is too.' : 'All your Claude accounts have this chat.'),
-        h('div', { class: 'group' }, rows)]
-    });
-  }).catch(error => view.show({ title: 'Couldn’t read your accounts', body: notice(error.message, 'err'), actions: [button('Try again', reload, 'primary')] }));
+    // A chat Claude Desktop doesn't list has no entry to copy, so only a fresh chat can carry it on.
+    if (!accounts.some(a => a.has)) return show(
+      notice('This chat isn’t in Claude Desktop, so it can’t be added to an account.', 'warn'),
+      otherWays(view, ctx, 'Carry it on with its full history in'));
+    const st = standings(info);
+    const rank = a => (a.has && st.behind(a.id) ? 0 : !a.has ? 1 : 2);  // whatever needs doing comes first
+    accounts.sort((a, b) => rank(a) - rank(b) || b.current - a.current);
+    show(
+      h('p', { class: 'lede' }, 'Which Claude account do you want to carry on in?'),
+      h('div', { class: 'group' }, accounts.map(a => accountRow(view, ctx, info, a, reload)),
+        row({ glyph: icon('plus', 16), title: 'Another Claude account', detail: 'Sign in to it in Claude Desktop and it appears here', onclick: () => view.go(v => signInScreen(v, { next: reload, title: 'Add another Claude account', cta: 'Open Claude Desktop' })) })),
+      otherWays(view, ctx, 'Or hand it to a new chat'));
+  }).catch(error => view.alive && show(notice(`Couldn’t read your accounts: ${error.message}`, 'err'),
+    button('Try again', reload, 'primary'), otherWays(view, ctx, 'Or hand it to a new chat')));
 }
 
-const friendly = message => /No source chat index/.test(message) ? 'This chat isn’t in Claude Desktop, so there’s nothing to copy. Start a new Claude Code chat with its history instead.'
-  : /deletion marker/.test(message) ? 'This chat was deleted in Claude Desktop, so it can’t be added back.' : message;
+/** The account is ready: how to get to the chat in Claude Desktop. */
+function continueScreen(view, ctx, a) {
+  const status = h('p', { class: 'status', role: 'status' });
+  const open = openClaudeButton(status);
+  view.show({
+    title: `Continue in ${accountTitle(a.id)}`,
+    subtitle: ctx.session.title,
+    body: [claudeSteps(ctx, a), status],
+    actions: [open, button('Done', view.close, 'primary')]
+  });
+  if (a.current) { thankAfterSuccess(); open.click(); }
+}
+
+const friendly = message => /No source chat index/.test(message) ? 'This chat isn’t in Claude Desktop, so there’s nothing to copy. Start a new Claude Code chat with its history instead.' : message;
 
 function confirmScreen(view, ctx, a, sel) {
   const request = { sessionId: ctx.session.id, account: a.id, organization: sel.ws.organization };
@@ -216,7 +146,7 @@ function confirmScreen(view, ctx, a, sel) {
     });
   }).catch(error => {
     if (!view.alive) return;
-    if (error.code === 'already_listed') return view.go(v => alreadyScreen(v, ctx, a));
+    if (error.code === 'already_listed') return view.go(v => continueScreen(v, ctx, a));
     const startNew = /No source chat index/.test(error.message);
     view.show({ title: 'Can’t add this chat', subtitle: ctx.session.title, body: notice(friendly(error.message), 'err'),
       actions: startNew ? [button('Start a new Claude Code chat', () => view.go(v => handoffScreen(v, ctx, 'Claude Code')), 'primary')] : [button('Close', view.close)] });
@@ -279,7 +209,7 @@ function syncScreen(view, ctx, info, a) {
         h('div', { class: 'transfer' },
           h('div', { class: 'transfer-end' }, avatar(p.fromAccount), h('b', null, fromName), h('small', { class: 'good' }, 'Latest'), h('small', null, where(p.fromMessages))),
           h('span', { class: 'transfer-mid' }, h('span', { class: 'transfer-arrow', 'aria-hidden': 'true' }, icon('arrowRight', 18)), h('small', null, extra ? `+${plural(extra, 'message')}` : '+ latest replies')),
-          h('div', { class: 'transfer-end' }, avatar(a.id), h('b', null, toName), h('small', { class: 'warn' }, 'Behind'), h('small', null, where(p.toMessages)))),
+          h('div', { class: 'transfer-end' }, avatar(a.id), h('b', null, toName), h('small', { class: 'warn' }, 'Outdated'), h('small', null, where(p.toMessages)))),
         h('p', { class: 'lede' }, extra
           ? `${toName} stops ${plural(extra, 'message')} earlier. This brings ${toName} to the same point as ${inline(fromName)}, so it opens the chat where you left off.`
           : `${toName} is missing Claude’s latest replies. This brings it to the same point as ${inline(fromName)}.`),
@@ -317,16 +247,6 @@ function openClaudeButton(status) {
   });
 }
 
-function alreadyScreen(view, ctx, a) {
-  const status = h('p', { class: 'status', role: 'status' });
-  view.show({
-    title: `${accountTitle(a.id)} already has it`,
-    subtitle: ctx.session.title,
-    body: [notice('Nothing to add — it’s the same conversation in every account.', 'ok'), claudeSteps(ctx, a), status],
-    actions: [openClaudeButton(status), button('Done', view.close, 'primary')]
-  });
-}
-
 function addedScreen(view, ctx, a) {
   thankAfterSuccess();
   refreshArchive().catch(() => {});  // so cards and the sidebar show the new account straight away
@@ -340,11 +260,6 @@ function addedScreen(view, ctx, a) {
   });
 }
 
-function identifyScreen(view, ctx, info, done) {
-  namingScreen(view, { done: () => done() });
-}
-
-
 /* ---------- 4. Hand off to a new chat (Claude Code, Codex, any app) ---------- */
 
 function handoffScreen(view, ctx, target) {
@@ -354,11 +269,10 @@ function handoffScreen(view, ctx, target) {
     api.handoff(ctx.session.id).then(result => {
       if (!view.alive) return;
       const name = ctx.session.title || 'Untitled session';
-      const note = ctx.note.trim();
       const sep = result.path.includes('\\') && !result.path.includes('/') ? '\\' : '/';  // Windows paths use backslashes
       const file = f => result.path + sep + f;
       // The new chat has none of the old context, so the prompt says exactly what to read, in what order, and where the work is.
-      const prompt = [
+      const build = () => [
         `Please continue my earlier Claude Code conversation “${name}”.`,
         '',
         `Its full history is saved on this computer in ${result.path}`,
@@ -369,20 +283,23 @@ function handoffScreen(view, ctx, target) {
         '',
         ctx.session.projectPath ? `The project is in ${ctx.session.projectPath}. Check its current state before changing anything.` : 'Check the current state of the project before changing anything.',
         '',
-        note ? `What I want now: ${note}` : 'When you have caught up, give me a short summary of where we left off and ask what I want to do next.',
+        ctx.note.trim() ? `What I want now: ${ctx.note.trim()}` : 'When you have caught up, give me a short summary of where we left off and ask what I want to do next.',
         '',
         `If you can rename this chat, call it “${name} (one-session)”.`
       ].join('\n');
       thankAfterSuccess();
-      const box = h('textarea', { readOnly: true, rows: 6, 'aria-label': 'Handoff prompt', value: prompt });
+      const box = h('textarea', { readOnly: true, rows: 6, 'aria-label': 'Handoff prompt', value: build() });
       const status = h('p', { class: 'status', role: 'status' });
-      const copy = async () => { if (await copyText(prompt)) { status.className = 'status ok'; status.textContent = 'Copied. Paste it into your new chat.'; } else { box.focus(); box.select(); status.className = 'status'; status.textContent = 'Select the text above and copy it.'; } };
+      const copy = async () => { if (await copyText(box.value)) { status.className = 'status ok'; status.textContent = 'Copied. Paste it into your new chat.'; } else { box.focus(); box.select(); status.className = 'status'; status.textContent = 'Select the text above and copy it.'; } };
       const scheme = target === 'Codex' ? 'codex://new?prompt=' : target === 'Claude Code' ? 'claude://code/new?q=' : '';
+      const link = scheme ? h('a', { class: 'btn primary', href: scheme + encodeURIComponent(box.value) }, `Open ${label}`) : null;
+      const note = h('textarea', { rows: 2, placeholder: 'Optional: what should it do next?', 'aria-label': 'Note for the next assistant', value: ctx.note });
+      note.addEventListener('input', () => { ctx.note = note.value; ctx.onNote?.(note.value); box.value = build(); if (link) link.href = scheme + encodeURIComponent(box.value); });
       view.show({
         title: `Continue in ${label}`,
         subtitle: ctx.session.title,
-        body: [notice(`Handoff ready. Open ${label} with this prompt, or copy it.`, 'ok'), box, status],
-        actions: [button('Copy prompt', copy, scheme ? '' : 'primary'), scheme ? h('a', { class: 'btn primary', href: scheme + encodeURIComponent(prompt) }, `Open ${label}`) : null, button('Done', view.close)]
+        body: [notice(`Handoff ready. Open ${label} with this prompt, or copy it.`, 'ok'), note, box, status],
+        actions: [button('Copy prompt', copy, scheme ? '' : 'primary'), link, button('Done', view.close)]
       });
     }).catch(error => view.show({ title: 'Couldn’t prepare the handoff', body: notice(error.message, 'err'), actions: [button('Try again', run, 'primary')] }));
   };

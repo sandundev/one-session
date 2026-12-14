@@ -19,6 +19,18 @@ NO_CACHE = ('.html', '.js', '.css', '.json')
 
 
 class Handler(handoff_server.Handler, SimpleHTTPRequestHandler):
+    def parse_request(self):
+        # Only answer to local names, so a website that points its own domain at 127.0.0.1 can't read the chats.
+        if not super().parse_request():
+            return False
+        if urlsplit('//' + self.headers.get('Host', '')).hostname not in ('127.0.0.1', 'localhost'):
+            self.send_error(403)
+            return False
+        return True
+
+    def do_HEAD(self):
+        self.send_error(405)  # unused, and the inherited one skips the path checks in do_GET
+
     def do_POST(self):
         if self.path != '/archive-refresh':
             return super().do_POST()

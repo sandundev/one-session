@@ -200,30 +200,58 @@ def transcript_positions(transcript):
     return order, mine
 
 
+def lineage(data):
+    """Every transcript ID a chat has had. Claude moves a chat to a new one now and then and lists the old ones."""
+    prior = data.get('priorCliSessionIds')
+    return {data['cliSessionId'], *(x for x in (prior if isinstance(prior, list) else []) if isinstance(x, str))}
+
+
+def live_indexes(root):
+    return [(p, d) for p, d in indexes(root) if not (p.parent / ('deleted_' + p.stem.removeprefix('local_'))).exists()]
+
+
 def _live_entries(root, session):
-    deleted = {p.name.removeprefix('deleted_') for p in root.glob('*/*/deleted_*') if p.is_file()}
-    return [(p, d) for p, d in indexes(root) if d['cliSessionId'] == session and p.stem.removeprefix('local_') not in deleted]
+    """Every account's entry for one chat, including entries still on an earlier (or later) transcript ID."""
+    live = live_indexes(root)
+    # A fork also remembers its parent's IDs, so those only count when no entry is on this ID now.
+    seeds = [(p, d) for p, d in live if d['cliSessionId'] == session] or [(p, d) for p, d in live if session in lineage(d)]
+    known = {(p.name, x) for p, d in seeds for x in lineage(d)}
+    return [(p, d) for p, d in live if any((p.name, x) in known for x in lineage(d))]
 
 
 def _place(order, item):
-    """How far an entry got: the transcript line of its last reply (-1 if unknown), then its last activity."""
+    """How far an entry got: transcript moves, then the line of its last reply (-1 if unknown), then last activity."""
     position = order.get(item[1].get('lastAssistantUuid'))
-    return (position[0] if position else -1,) + recency(item)
+    return (len(lineage(item[1])), position[0] if position else -1) + recency(item)
+
+
+def _is_behind(order, item, lead):
+    if item[1]['cliSessionId'] != lead[1]['cliSessionId']:
+        return item[1]['cliSessionId'] in lineage(lead[1])  # otherwise the two went separate ways: leave both
+    mine, theirs = _place(order, item), _place(order, lead)
+    return item[0] != lead[0] and (mine[1] < theirs[1] if theirs[1] >= 0 else mine[2] < theirs[2])
 
 
 def chat_progress(root, session, transcript):
-    """For each account that lists the chat: where its entry stops in the transcript (line and your message count)."""
+    """Which account's entry for a chat got furthest, and for each account whether it is behind that one."""
     order, total = transcript_positions(transcript) if transcript else ({}, 0)
+    entries = _live_entries(root, session)
+    if not entries:
+        return {'accounts': {}, 'leader': None, 'totalMessages': total}
+    lead = max(entries, key=lambda item: _place(order, item))
     best = {}
-    for path, data in _live_entries(root, session):
-        position = order.get(data.get('lastAssistantUuid'))
-        item = {'line': position[0] if position else -1, 'messages': position[1] if position else None, 'activity': data.get('lastActivityAt')}
-        account = path.parent.parent.name
-        if account not in best or _place(order, (path, data)) > best[account]['_key']:
-            best[account] = {**item, '_key': _place(order, (path, data))}
-    for item in best.values():
-        item.pop('_key')
-    return {'accounts': best, 'totalMessages': total}
+    for item in entries:
+        account = item[0].parent.parent.name
+        if account not in best or _place(order, item) > _place(order, best[account]):
+            best[account] = item
+    accounts = {}
+    for account, item in best.items():
+        same = item[1]['cliSessionId'] == lead[1]['cliSessionId']  # message counts only compare within one transcript
+        position = order.get(item[1].get('lastAssistantUuid')) if same else None
+        accounts[account] = {'messages': position[1] if position else None, 'activity': item[1].get('lastActivityAt'),
+                             'behind': _is_behind(order, item, lead),
+                             'diverged': item[1]['cliSessionId'] not in lineage(lead[1])}
+    return {'accounts': accounts, 'leader': lead[0].parent.parent.name, 'totalMessages': total}
 
 
 def sync_chat(root, session, account, apply=False, transcript=None):
@@ -236,21 +264,19 @@ def sync_chat(root, session, account, apply=False, transcript=None):
         raise ValueError('No source chat index found for that session')
     order, total = transcript_positions(transcript) if transcript else ({}, 0)
     newest_path, newest = max(entries, key=lambda item: _place(order, item))
-    lead = _place(order, (newest_path, newest))
     mine = [(p, d) for p, d in entries if p.parent.parent.name == account]
     if not mine:
         raise ValueError('That account doesn’t have this chat yet')
-    def is_behind(item):
-        place = _place(order, item)
-        return item[0] != newest_path and (place[0] < lead[0] if lead[0] >= 0 else place[1] < lead[1])
+    is_behind = lambda item: _is_behind(order, item, (newest_path, newest))
     behind = [item for item in mine if is_behind(item)]
     latest_mine = max(mine, key=lambda item: _place(order, item))
-    at = lambda item: (order.get(item[1].get('lastAssistantUuid')) or (None, None))[1]
+    same = latest_mine[1]['cliSessionId'] == newest['cliSessionId']
+    at = lambda item: (order.get(item[1].get('lastAssistantUuid')) or (None, None))[1] if same else None
     result = {'title': newest.get('title') or '(untitled)', 'session': session,
               'fromAccount': newest_path.parent.parent.name, 'toAccount': account,
               'fromMessages': at((newest_path, newest)), 'toMessages': at(latest_mine), 'totalMessages': total or None,
               'fromActivity': newest.get('lastActivityAt'), 'toActivity': latest_mine[1].get('lastActivityAt'),
-              'behind': bool(behind) and is_behind(latest_mine), 'applied': False}
+              'behind': is_behind(latest_mine), 'applied': False}
     if not apply or not behind:
         return result
     backup = Path(os.environ.get('ONESESSION_DATA_DIR', Path(__file__).resolve().parent)) / 'desktop-backups' / (datetime.now().strftime('%Y%m%d-%H%M%S') + '-sync-' + uuid.uuid4().hex[:8])
@@ -259,7 +285,8 @@ def sync_chat(root, session, account, apply=False, transcript=None):
     for path, data in behind:
         shutil.copyfile(path, backup / (path.parent.name + '-' + path.name))
         updated = dict(data)
-        for field in PROGRESS_FIELDS:
+        moved = ('cliSessionId', 'priorCliSessionIds') if data['cliSessionId'] != newest['cliSessionId'] else ()
+        for field in PROGRESS_FIELDS + moved:
             if field in newest:
                 updated[field] = newest[field]
             else:
@@ -292,38 +319,49 @@ def copy_chat(root, session, account, org, apply=False):
         except (OSError, ValueError):
             raise ValueError("A target index could not be read; refusing to copy")
     all_entries = list(indexes(root))
-    existing_orgs = sorted({p.parent.name for p, d in all_entries if p.parent.parent.name == account and d['cliSessionId'] == session})
+    live = _live_entries(root, session)
+    existing_orgs = sorted({p.parent.name for p, d in live if p.parent.parent.name == account})
     if existing_orgs:
         raise AlreadyListed(existing_orgs)
-    sources = [(p, d) for p, d in all_entries if d['cliSessionId'] == session]
+    sources = live or [(p, d) for p, d in all_entries if d['cliSessionId'] == session]
     if not sources:
         raise ValueError('No source chat index found for that session')
-    # Copy from the account that used this chat most recently, so the new entry carries the latest title and progress.
-    source, data = max(sources, key=recency)
-    alias = source.stem.removeprefix('local_')
-    deleted = {p.name.removeprefix('deleted_') for p in root.glob('*/*/deleted_*') if p.is_file()}
-    if any(p.stem.removeprefix('local_') in deleted for p, d in all_entries if d['cliSessionId'] == session):
-        raise ValueError('A deletion marker exists for this conversation; refusing to restore it')
-    dest = target / source.name
-    if dest.exists() or (target / ('deleted_' + alias)).exists():
-        raise ValueError('The target already has this local ID or a deletion marker')
-    result = {'title': data.get('title') or '(untitled)', 'session': session, 'sourceAccount': source.parent.parent.name, 'sourceOrganization': source.parent.name, 'targetAccount': account, 'targetOrganization': org, 'indexFile': source.name, 'applied': False}
+    # Copy from the entry that got furthest, so the new one carries the latest transcript, title and progress.
+    source, data = max(sources, key=lambda item: (len(lineage(item[1])),) + recency(item))
+    old = [(p, d) for p, d in all_entries if p.parent == target
+           and (d['cliSessionId'] == session or (p.name == source.name and lineage(d) & lineage(data)))]
+    dest = max(old, key=recency)[0] if old else target / source.name
+    marker = target / ('deleted_' + dest.stem.removeprefix('local_'))
+    if dest.is_symlink() or marker.is_symlink() or (dest.exists() and not old):
+        raise ValueError('That account already has a different chat saved under this chat’s ID, so nothing was copied')
+    result = {'title': data.get('title') or '(untitled)', 'session': session, 'sourceAccount': source.parent.parent.name, 'sourceOrganization': source.parent.name, 'targetAccount': account, 'targetOrganization': org, 'indexFile': dest.name, 'restoring': marker.exists(), 'applied': False}
     if not apply:
         return result
     backup = Path(os.environ.get('ONESESSION_DATA_DIR', Path(__file__).resolve().parent)) / 'desktop-backups' / (datetime.now().strftime('%Y%m%d-%H%M%S') + '-' + uuid.uuid4().hex[:8])
     backup.mkdir(parents=True, mode=0o700)
     shutil.copyfile(source, backup / source.name)
+    if dest.exists() and dest != source:
+        shutil.copyfile(dest, backup / ('target-' + dest.name))
+    if marker.exists():
+        shutil.copyfile(marker, backup / marker.name)
     (backup / 'manifest.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
-    # Exclusive creation avoids replacing an index Claude or another process created.
+    # Create or replace the deleted index before removing its marker.
     copied = dict(data)
     for key in ('interruptedByQuitAt', 'interruptedUnseenResume', 'interruptedAwaitingPerson'):
         copied.pop(key, None)
-    fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    temp = dest.with_name(dest.name + '.' + uuid.uuid4().hex + '.tmp')
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         with os.fdopen(fd, 'w', encoding='utf-8') as out:
             json.dump(copied, out, ensure_ascii=False)
-    except OSError:
-        dest.unlink(missing_ok=True)
+        if old:
+            temp.replace(dest)
+        else:
+            os.link(temp, dest)  # Do not overwrite an index created concurrently.
+            temp.unlink()
+        marker.unlink(missing_ok=True)
+    except (OSError, ValueError):
+        temp.unlink(missing_ok=True)
         raise
     result['applied'] = True
     result['backup'] = str(backup)

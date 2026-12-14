@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import desktop_copy
+
 
 def clean_text(value: Any) -> str:
     if isinstance(value, str):
@@ -176,6 +178,44 @@ def desktop_indexes(root: Path) -> dict[str, list[dict[str, Any]]]:
     return found
 
 
+def desktop_chains(root: Path) -> dict[str, set[str]]:
+    """Chats Claude moved to a new transcript file: {newest transcript ID: every ID the chat has had}."""
+    furthest = lambda item: (len(desktop_copy.lineage(item[1])),) + desktop_copy.recency(item)
+    best: dict[str, tuple] = {}
+    for item in desktop_copy.live_indexes(root):
+        name = item[0].name
+        if name not in best or furthest(item) > furthest(best[name]):
+            best[name] = item
+    # A transcript another chat is on right now (a fork's parent) stays with that chat.
+    current = {data["cliSessionId"] for _, data in best.values()}
+    chains = {data["cliSessionId"]: desktop_copy.lineage(data) - (current - {data["cliSessionId"]}) for _, data in best.values()}
+    return {tip: ids for tip, ids in chains.items() if len(ids) > 1}
+
+
+def merge_segments(segments: list[dict[str, Any]], newest_id: str, desktop: dict, ids: set[str]) -> dict[str, Any]:
+    """One chat out of the transcript files Claude split it into. Messages copied into a later file appear once."""
+    segments = sorted(segments, key=lambda s: (s["sourceSessionId"] == newest_id, s["startedAt"] or ""))
+    size = lambda message: len(message["text"]) + len(message["work"])
+    messages: dict[Any, dict[str, Any]] = {}
+    for segment in segments:
+        for message in segment["messages"]:
+            key = message["id"] or id(message)
+            if key not in messages or size(message) > size(messages[key]):
+                messages[key] = message
+    accounts: dict[tuple, dict[str, Any]] = {}
+    for record in (r for i in ids for r in desktop.get(i, [])):
+        key = (record["account"], record["organization"])
+        if key not in accounts or (record["lastActivityAt"] or 0) > (accounts[key]["lastActivityAt"] or 0):
+            accounts[key] = record
+    card = dict(segments[-1])
+    card["messages"] = sorted(messages.values(), key=lambda m: m["timestamp"] or "")
+    card.update(messageCount=len(card["messages"]), desktopAccounts=list(accounts.values()),
+                startedAt=min((s["startedAt"] for s in segments if s["startedAt"]), default=""),
+                updatedAt=max(s["updatedAt"] for s in segments),
+                formerIds=[s["id"] for s in segments[:-1]], sourcePaths=[s["sourcePath"] for s in segments])
+    return card
+
+
 def default_desktop_index() -> Path:
     if sys.platform == "darwin":
         return Path.home() / "Library" / "Application Support" / "Claude" / "claude-code-sessions"
@@ -206,17 +246,14 @@ def main(argv=None) -> None:
     pending_children = []
     root_by_source_id = {}
     archive_hash = hashlib.sha256()
-    for source in sorted(args.source.rglob("*.jsonl")):
-        session = normalize(source)
-        if session is None:
-            continue
-        source_id = session["id"]
+    chains = desktop_chains(args.desktop_index)
+    chain_of: dict[str, list[str]] = {}  # two forks can share older transcripts
+    for tip, ids in chains.items():
+        for transcript_id in ids:
+            chain_of.setdefault(transcript_id, []).append(tip)
+    split: dict[str, list] = {}  # newest ID -> [(file, session)] waiting to be merged
+    def add(source: Path, session: dict[str, Any], files: list[Path]) -> None:
         relative_path = source.relative_to(args.source).as_posix()
-        path_key = hashlib.sha256(relative_path.encode("utf-8")).hexdigest()[:10]
-        session["sourcePath"] = str(source.resolve())
-        session["sourceSessionId"] = source_id
-        session["desktopAccounts"] = desktop.get(source_id, [])
-        session["id"] = f"{source_id}-{path_key}"
         safe_id = re.sub(r"[^A-Za-z0-9._-]", "_", session["id"])
         serialized = json.dumps(session, ensure_ascii=False, separators=(",", ":"))
         archive_hash.update(relative_path.encode("utf-8"))
@@ -226,10 +263,33 @@ def main(argv=None) -> None:
         metadata = {k: session[k] for k in ("id", "sourceSessionId", "title", "project", "projectPath", "startedAt", "updatedAt", "messageCount", "worktree", "agentId", "desktopAccounts")}
         if source.parent.name == "subagents":
             pending_children.append((str(source.parent.parent.parent), source.parent.parent.name, metadata))
+            return
+        metadata["children"] = []
+        if session.get("formerIds"):
+            metadata["formerIds"] = session["formerIds"]  # so links to an earlier part still open this chat
+        index.append(metadata)
+        for file in files:
+            root_by_source_id[(str(file.parent), file.stem)] = metadata
+
+    for source in sorted(args.source.rglob("*.jsonl")):
+        session = normalize(source)
+        if session is None:
+            continue
+        source_id = session["id"]
+        path_key = hashlib.sha256(source.relative_to(args.source).as_posix().encode("utf-8")).hexdigest()[:10]
+        session["sourcePath"] = str(source.resolve())
+        session["sourceSessionId"] = source_id
+        session["desktopAccounts"] = desktop.get(source_id, [])
+        session["id"] = f"{source_id}-{path_key}"
+        if source.parent.name != "subagents" and source_id in chain_of:
+            for tip in chain_of[source_id]:
+                split.setdefault(tip, []).append((source, session))
         else:
-            metadata["children"] = []
-            index.append(metadata)
-            root_by_source_id[(str(source.parent), source_id)] = metadata
+            add(source, session, [source])
+    for tip, parts in split.items():
+        card = merge_segments([session for _, session in parts], tip, desktop, chains[tip])
+        source = next(file for file, session in parts if session["sourcePath"] == card["sourcePath"])
+        add(source, card, [file for file, _ in parts])
     # Sidechain transcript paths are nested under the owning session UUID.
     for project_dir, parent_id, child in pending_children:
         parent = root_by_source_id.get((project_dir, parent_id))

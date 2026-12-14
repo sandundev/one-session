@@ -27,6 +27,12 @@ class StaticRoutes(unittest.TestCase):
         except urllib.error.HTTPError as error:
             return error.code
 
+    def test_refuses_other_host_names(self):
+        request = urllib.request.Request(self.base + '/data/version.json', headers={'Host': 'attacker.example'})
+        with self.assertRaises(urllib.error.HTTPError) as refused:
+            urllib.request.urlopen(request)
+        self.assertEqual(refused.exception.code, 403)
+
     def test_serves_app_and_data_only(self):
         self.assertEqual(self.status('/'), 200)
         self.assertEqual(self.status('/js/main.js'), 200)
