@@ -17,7 +17,7 @@
 **Web app (Mac, Windows, Linux):** needs [Node.js](https://nodejs.org/) and [Python 3.9+](https://www.python.org/downloads/).
 
 ```sh
-git clone https://gitlab.com/sandun.lewke/one-session.git
+git clone https://github.com/sandundev/one-session.git
 cd one-session
 npm start
 ```
